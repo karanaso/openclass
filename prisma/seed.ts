@@ -5,6 +5,11 @@ import { hashPassword } from "../src/server/auth/password";
 const prisma = new PrismaClient();
 
 async function main() {
+  if (process.env.NODE_ENV === "production") {
+    console.log("Seed skipped: demo data is development-only.");
+    return;
+  }
+
   const owner = await prisma.user.upsert({
     where: { usernameNormalized: "demo" },
     update: {},
