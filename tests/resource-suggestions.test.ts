@@ -27,7 +27,7 @@ function lesson(overrides: Record<string, unknown> = {}) {
 
 function dbFor(value: ReturnType<typeof lesson>, resourceCount = 0) {
   return {
-    lesson: { findUnique: vi.fn(async () => value) },
+    lesson: { findFirst: vi.fn(async () => value) },
     lessonResource: { count: vi.fn(async () => resourceCount) },
   } as unknown as PrismaClient;
 }
@@ -64,10 +64,10 @@ describe("suggestLessonResources", () => {
       { title: "Game", description: "Play", url: "https://example.com/game" },
     ]);
 
-    await suggestLessonResources("lesson-1", { db: dbFor(lesson()), provider });
+    await suggestLessonResources("owner-1", "lesson-1", { db: dbFor(lesson()), provider });
 
     expect(createSuggestedResources).toHaveBeenCalledTimes(1);
-    const candidates = vi.mocked(createSuggestedResources).mock.calls[0][1];
+    const candidates = vi.mocked(createSuggestedResources).mock.calls[0][2];
     expect(candidates).toHaveLength(2);
     expect(candidates[0]).toMatchObject({
       title: "Video",
@@ -89,7 +89,7 @@ describe("suggestLessonResources", () => {
       received = input;
     });
 
-    await suggestLessonResources("lesson-1", {
+    await suggestLessonResources("owner-1", "lesson-1", {
       db: dbFor(lesson({ topics: { el: ["Φωτοσύνθεση"], en: ["Photosynthesis"] } })),
       provider,
     });
@@ -97,7 +97,7 @@ describe("suggestLessonResources", () => {
     expect(received?.topics).toEqual({ el: ["Φωτοσύνθεση"], en: ["Photosynthesis"] });
     expect(received?.title).toBe("Biology");
     expect(received?.limit).toBe(MAX_AI_SUGGESTIONS_PER_REQUEST);
-    const candidates = vi.mocked(createSuggestedResources).mock.calls[0][1];
+    const candidates = vi.mocked(createSuggestedResources).mock.calls[0][2];
     expect(candidates).toHaveLength(MAX_AI_SUGGESTIONS_PER_REQUEST);
   });
 
@@ -106,7 +106,7 @@ describe("suggestLessonResources", () => {
     const provider = { suggestResources: suggest } as unknown as ContentProvider;
 
     await expect(
-      suggestLessonResources("lesson-1", {
+      suggestLessonResources("owner-1", "lesson-1", {
         db: dbFor(lesson({ title: "   ", topics: null, pages: [] })),
         provider,
       }),
@@ -121,7 +121,7 @@ describe("suggestLessonResources", () => {
     const provider = { suggestResources: suggest } as unknown as ContentProvider;
 
     await expect(
-      suggestLessonResources("lesson-1", { db: dbFor(lesson(), 50), provider }),
+      suggestLessonResources("owner-1", "lesson-1", { db: dbFor(lesson(), 50), provider }),
     ).rejects.toMatchObject({ code: "resource_limit_reached" });
 
     expect(suggest).not.toHaveBeenCalled();
@@ -135,7 +135,7 @@ describe("suggestLessonResources", () => {
     } as unknown as ContentProvider;
 
     await expect(
-      suggestLessonResources("lesson-1", { db: dbFor(lesson()), provider }),
+      suggestLessonResources("owner-1", "lesson-1", { db: dbFor(lesson()), provider }),
     ).rejects.toMatchObject({ code: "provider_failed" });
     expect(createSuggestedResources).not.toHaveBeenCalled();
   });
@@ -146,7 +146,7 @@ describe("suggestLessonResources", () => {
       { title: "Video", url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" },
     ]);
 
-    await suggestLessonResources("lesson-1", { db: dbFor(lesson()), provider });
+    await suggestLessonResources("owner-1", "lesson-1", { db: dbFor(lesson()), provider });
 
     expect(fetchSpy).not.toHaveBeenCalled();
   });

@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { PrismaClient, QuestionMode, QuestionType } from "@prisma/client";
 import { prisma as defaultPrisma } from "@/server/db";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
+import { requireOwnedLesson } from "@/server/repositories/ownership";
 
 const questionTextSchema = z.string().trim().min(1, "Question text is required").max(6000);
 
@@ -87,9 +88,11 @@ function toEditableQuestion(question: QuestionWithTranslations): EditableQuestio
 }
 
 export async function listLessonQuestions(
+  ownerId: string,
   lessonId: string,
   db: PrismaClient = defaultPrisma,
 ): Promise<EditableQuestion[]> {
+  await requireOwnedLesson(ownerId, lessonId, db);
   const questions = await db.question.findMany({
     where: { lessonId },
     orderBy: [{ mode: "asc" }, { position: "asc" }],
@@ -137,6 +140,7 @@ function assertSourcePage(sourcePage: number, pageCount: number | null) {
 }
 
 export async function updateQuestion(
+  ownerId: string,
   lessonId: string,
   questionId: string,
   input: unknown,
@@ -145,8 +149,8 @@ export async function updateQuestion(
   const parsed = questionUpdateSchema.parse(input);
 
   return db.$transaction(async (tx) => {
-    const lesson = await tx.lesson.findUnique({
-      where: { id: lessonId },
+    const lesson = await tx.lesson.findFirst({
+      where: { id: lessonId, class: { ownerId } },
       select: { status: true, pageCount: true },
     });
     if (!lesson) throw new NotFoundError("Lesson not found");
@@ -198,6 +202,7 @@ export async function updateQuestion(
 }
 
 export async function createQuestion(
+  ownerId: string,
   lessonId: string,
   input: unknown,
   db: PrismaClient = defaultPrisma,
@@ -205,8 +210,8 @@ export async function createQuestion(
   const parsed = questionCreateSchema.parse(input);
 
   return db.$transaction(async (tx) => {
-    const lesson = await tx.lesson.findUnique({
-      where: { id: lessonId },
+    const lesson = await tx.lesson.findFirst({
+      where: { id: lessonId, class: { ownerId } },
       select: { status: true, pageCount: true },
     });
     if (!lesson) throw new NotFoundError("Lesson not found");

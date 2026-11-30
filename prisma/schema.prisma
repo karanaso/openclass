@@ -68,8 +68,47 @@ enum ResourceSource {
   AI
 }
 
+model User {
+  id                 String    @id @default(cuid())
+  username           String
+  usernameNormalized String    @unique
+  passwordHash       String
+  disabledAt         DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  classes        Class[]
+  createdInvites RegistrationInvite[] @relation("InviteCreator")
+  usedInvites    RegistrationInvite[] @relation("InviteConsumer")
+  superAdminOf   AppSetting?          @relation("SuperAdmin")
+}
+
+model AppSetting {
+  id                  String  @id @default("singleton")
+  registrationEnabled Boolean @default(true)
+  superAdminId        String? @unique
+
+  superAdmin User? @relation("SuperAdmin", fields: [superAdminId], references: [id], onDelete: Restrict)
+}
+
+model RegistrationInvite {
+  id          String    @id @default(cuid())
+  tokenHash   String    @unique
+  createdById String
+  usedById    String?
+  usedAt      DateTime?
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  createdBy User  @relation("InviteCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  usedBy    User? @relation("InviteConsumer", fields: [usedById], references: [id], onDelete: SetNull)
+
+  @@index([createdById, createdAt])
+}
+
 model Class {
   id          String   @id @default(cuid())
+  ownerId     String
   name        String
   description String?
   color       String   @default("#2563eb")
@@ -77,38 +116,39 @@ model Class {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
+  owner      User        @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   lessons    Lesson[]
   shareLinks ShareLink[]
 
-  @@index([position])
+  @@index([ownerId, position])
 }
 
 model Lesson {
-  id               String        @id @default(cuid())
-  classId          String
-  accessCode       String        @unique
-  title            String
-  originalFilename String
-  storageKey       String
-  checksum         String
-  sizeBytes        Int
-  pageCount        Int?
-  sourceLocale     String        @default("el")
-  topics           Json?
-  topicsEdited     Boolean       @default(false)
-  rubric           Json?
-  rubricEdited     Boolean       @default(false)
-  status           LessonStatus  @default(QUEUED)
-  failureReason    String?
-  retakeEnabled    Boolean       @default(false)
-  passThreshold    Int           @default(60)
-  jobVersion       Int           @default(0)
-  createdAt        DateTime      @default(now())
-  updatedAt        DateTime      @updatedAt
+  id                  String       @id @default(cuid())
+  classId             String
+  accessCode          String       @unique
+  title               String
+  originalFilename    String
+  storageKey          String
+  checksum            String
+  sizeBytes           Int
+  pageCount           Int?
+  sourceLocale        String       @default("el")
+  topics              Json?
+  topicsEdited        Boolean      @default(false)
+  rubric              Json?
+  rubricEdited        Boolean      @default(false)
+  status              LessonStatus @default(QUEUED)
+  failureReason       String?
+  retakeEnabled       Boolean      @default(false)
+  passThreshold       Int          @default(60)
+  jobVersion          Int          @default(0)
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
   processingStartedAt DateTime?
-  readyAt          DateTime?
+  readyAt             DateTime?
 
-  class      Class               @relation(fields: [classId], references: [id], onDelete: Cascade)
+  class      Class            @relation(fields: [classId], references: [id], onDelete: Cascade)
   pages      LessonPage[]
   jobs       GenerationJob[]
   cards      Card[]
@@ -219,14 +259,14 @@ model QuestionTranslation {
 }
 
 model ShareLink {
-  id           String    @id @default(cuid())
-  token        String?
-  tokenHash    String    @unique
-  classId      String?
-  lessonId     String?
-  expiresAt    DateTime?
-  revokedAt    DateTime?
-  createdAt    DateTime  @default(now())
+  id             String    @id @default(cuid())
+  token          String?
+  tokenHash      String    @unique
+  classId        String?
+  lessonId       String?
+  expiresAt      DateTime?
+  revokedAt      DateTime?
+  createdAt      DateTime  @default(now())
   lastAccessedAt DateTime?
 
   class  Class?  @relation(fields: [classId], references: [id], onDelete: Cascade)

@@ -4,10 +4,12 @@ import { LogoutButton } from "@/components/auth/logout-button";
 import { LocaleSwitcher } from "@/components/locale-switcher";
 import { ThemeSwitcher } from "@/components/theme/theme-switcher";
 import { Link } from "@/i18n/navigation";
+import { getTeacherSession } from "@/server/auth/session";
 
 export async function AdminHeader() {
   const t = await getTranslations("common");
   const nav = await getTranslations("nav");
+  const session = await getTeacherSession();
 
   return (
     <header className="app-header">
@@ -22,6 +24,19 @@ export async function AdminHeader() {
           </span>
         </Link>
         <div className="flex items-center gap-2">
+          {session?.isSuperAdmin ? (
+            <Link
+              href="/admin/users"
+              className="hidden rounded-md px-2 py-1 text-sm font-medium text-muted-foreground hover:bg-secondary hover:text-foreground sm:inline"
+            >
+              {nav("users")}
+            </Link>
+          ) : null}
+          {session ? (
+            <span className="hidden max-w-32 truncate text-xs text-muted-foreground md:inline">
+              {session.username}
+            </span>
+          ) : null}
           <ThemeSwitcher />
           <LocaleSwitcher />
           <LogoutButton />

@@ -16,7 +16,6 @@ Set at least:
 
 ```bash
 AUTH_SECRET=$(openssl rand -base64 48)
-TEACHER_PASSWORD=...            # or TEACHER_PASSWORD_HASH
 OPENAI_API_KEY=sk-...
 AI_PROVIDER=openai
 APP_BASE_URL=https://lessons.example.com
@@ -69,6 +68,12 @@ docker compose up -d
 
 Migrations are forward-only. Take a backup before upgrading. Roll back by restoring the previous database and media snapshot and checking out the prior image tag.
 
+### Multi-tenant account upgrade
+
+The account migration creates `User`, `AppSetting`, and `RegistrationInvite`, seeds the settings singleton with public registration enabled, and preserves existing classes under the reserved `legacy_unclaimed_owner` account. The first successful registration after the upgrade inherits those classes and becomes the super admin. Later accounts start empty.
+
+Keep `TEACHER_PASSWORD` and `TEACHER_PASSWORD_HASH` in the deployment environment until the new release is verified, because the prior image still requires them for rollback. Remove them after verification; the new image ignores them. If you roll back after accounts have been created, restore the pre-upgrade database snapshot—the prior image does not understand the new tables.
+
 ## Resource notes
 
 - Uploads are the main storage cost. Monitor `/data` and set `MAX_UPLOAD_BYTES`.
@@ -86,7 +91,6 @@ docker build --target all-in-one -t lessonlab:all-in-one .
 docker run -d --name lessonlab \
   -p 3000:3000 \
   -e AUTH_SECRET="$(openssl rand -base64 48)" \
-  -e TEACHER_PASSWORD='change-me' \
   -e OPENAI_API_KEY='sk-...' \
   -e APP_BASE_URL='http://localhost:3000' \
   -v lessonlab-data:/data \
@@ -98,14 +102,13 @@ docker logs -f lessonlab
 
 For a keyless local run, add `-e AI_PROVIDER=mock`.
 
-The container validates its environment before starting anything. A missing `AUTH_SECRET`, teacher credential, or required OpenAI key exits non-zero with the failing variable in the log. The first start initializes PostgreSQL under `/data/postgres`, starts Redis with append-only persistence, applies Prisma migrations, and only then starts the web server and worker. The `HEALTHCHECK` reports healthy when `/api/health` returns `ok`; expect up to 60 seconds on the first start.
+The container validates its environment before starting anything. A missing `AUTH_SECRET` or required OpenAI key exits non-zero with the failing variable in the log. The first start initializes PostgreSQL under `/data/postgres`, starts Redis with append-only persistence, applies Prisma migrations, and only then starts the web server and worker. The `HEALTHCHECK` reports healthy when `/api/health` returns `ok`; expect up to 60 seconds on the first start.
 
 ### Configuration
 
 | Variable | Default | Notes |
 | --- | --- | --- |
 | `AUTH_SECRET` | required | At least 32 characters; rotate to invalidate sessions. |
-| `TEACHER_PASSWORD` / `TEACHER_PASSWORD_HASH` | required | One of the two; prefer the Argon2id hash in shared environments. |
 | `OPENAI_API_KEY` | required for `AI_PROVIDER=openai` | Not needed when `AI_PROVIDER=mock`. |
 | `AI_PROVIDER` | `openai` | Set to `mock` to run without external AI calls. |
 | `APP_BASE_URL` | `http://localhost:3000` | Public origin used in share links and cookies. |
@@ -205,7 +208,7 @@ The script requires Docker with buildx and refuses to push without Docker Hub cr
 ## Secrets
 
 - Generate `AUTH_SECRET` with at least 32 random bytes.
-- Prefer `TEACHER_PASSWORD_HASH` (Argon2id) over plaintext.
+- Teacher accounts live in the database; there is no deployment password.
 - Rotate `AUTH_SECRET` to invalidate all teacher and student sessions.
 - Never commit `.env`; never bake it into an image.
 

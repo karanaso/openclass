@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 const terminal = new Set(["READY", "FAILED", "CANCELLED"]);
 
 export async function GET(request: Request, context: { params: Promise<{ lessonId: string }> }) {
-  return withAdmin(request, async () => {
+  return withAdmin(request, async ({ session }) => {
     const { lessonId } = await context.params;
     const encoder = new TextEncoder();
     let closed = false;
@@ -19,8 +19,8 @@ export async function GET(request: Request, context: { params: Promise<{ lessonI
 
         const send = async () => {
           if (closed) return;
-          const lesson = await prisma.lesson.findUnique({
-            where: { id: lessonId },
+          const lesson = await prisma.lesson.findFirst({
+            where: { id: lessonId, class: { ownerId: session.userId } },
             select: { status: true, failureReason: true, readyAt: true },
           });
           if (!lesson) {

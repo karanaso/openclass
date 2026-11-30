@@ -10,9 +10,9 @@ export async function POST(
 ) {
   return withAdmin(
     request,
-    async () => {
+    async ({ session }) => {
       const { lessonId } = await context.params;
-      const resource = await createManualResource(lessonId, await request.json());
+      const resource = await createManualResource(session.userId, lessonId, await request.json());
       return json({ resource }, 201);
     },
     { mutation: true },

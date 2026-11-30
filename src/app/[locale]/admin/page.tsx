@@ -1,12 +1,14 @@
 import { getTranslations } from "next-intl/server";
 import { ClassManager } from "@/components/admin/class-manager";
 import { listClasses } from "@/server/services/classes";
+import { requireTeacher } from "@/server/auth/guard";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminPage() {
   const t = await getTranslations("admin");
-  const classes = await listClasses();
+  const session = await requireTeacher();
+  const classes = await listClasses(session.userId);
 
   return (
     <div>

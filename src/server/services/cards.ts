@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { PrismaClient } from "@prisma/client";
 import { prisma as defaultPrisma } from "@/server/db";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
+import { requireOwnedLesson } from "@/server/repositories/ownership";
 
 const cardTextSchema = z
   .string()
@@ -62,7 +63,12 @@ function toLessonCard(card: CardWithTranslations): LessonCard {
   };
 }
 
-export async function listLessonCards(lessonId: string, db: PrismaClient = defaultPrisma): Promise<LessonCard[]> {
+export async function listLessonCards(
+  ownerId: string,
+  lessonId: string,
+  db: PrismaClient = defaultPrisma,
+): Promise<LessonCard[]> {
+  await requireOwnedLesson(ownerId, lessonId, db);
   const cards = await db.card.findMany({
     where: { lessonId },
     orderBy: { position: "asc" },
@@ -72,6 +78,7 @@ export async function listLessonCards(lessonId: string, db: PrismaClient = defau
 }
 
 export async function updateCardTranslations(
+  ownerId: string,
   lessonId: string,
   cardId: string,
   input: unknown,
@@ -80,7 +87,10 @@ export async function updateCardTranslations(
   const parsed = cardUpdateSchema.parse(input);
 
   return db.$transaction(async (tx) => {
-    const lesson = await tx.lesson.findUnique({ where: { id: lessonId }, select: { status: true } });
+    const lesson = await tx.lesson.findFirst({
+      where: { id: lessonId, class: { ownerId } },
+      select: { status: true },
+    });
     if (!lesson) throw new NotFoundError("Lesson not found");
     if (lesson.status !== "READY") {
       throw new ConflictError("Cards can only be edited when the lesson is ready");
@@ -107,6 +117,7 @@ export async function updateCardTranslations(
 }
 
 export async function createCard(
+  ownerId: string,
   lessonId: string,
   input: unknown,
   db: PrismaClient = defaultPrisma,
@@ -114,8 +125,8 @@ export async function createCard(
   const parsed = cardCreateSchema.parse(input);
 
   return db.$transaction(async (tx) => {
-    const lesson = await tx.lesson.findUnique({
-      where: { id: lessonId },
+    const lesson = await tx.lesson.findFirst({
+      where: { id: lessonId, class: { ownerId } },
       select: { status: true, pageCount: true },
     });
     if (!lesson) throw new NotFoundError("Lesson not found");

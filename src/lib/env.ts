@@ -7,8 +7,6 @@ const envSchema = z
     DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
     REDIS_URL: z.string().min(1).default("redis://localhost:6379"),
     AUTH_SECRET: z.string().min(32, "AUTH_SECRET must be at least 32 characters"),
-    TEACHER_PASSWORD: z.string().min(1).optional(),
-    TEACHER_PASSWORD_HASH: z.string().min(1).optional(),
     OPENAI_API_KEY: z.string().min(1).optional(),
     AI_PROVIDER: z.enum(["openai", "mock"]).default("openai"),
     OPENAI_TEXT_MODEL: z.string().default("gpt-4.1-mini"),
@@ -31,13 +29,6 @@ const envSchema = z
     GAME_MAX: z.coerce.number().int().positive().default(15),
   })
   .superRefine((value, ctx) => {
-    if (!value.TEACHER_PASSWORD && !value.TEACHER_PASSWORD_HASH) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["TEACHER_PASSWORD"],
-        message: "TEACHER_PASSWORD or TEACHER_PASSWORD_HASH is required",
-      });
-    }
     if (value.AI_PROVIDER === "openai" && !value.OPENAI_API_KEY) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,

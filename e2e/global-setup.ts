@@ -1,24 +1,21 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { readFileSync } from "node:fs";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { PrismaClient, type Prisma } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
+import { ensureE2eTeacher, prismaClient } from "./helpers";
 
 let worker: ChildProcess | undefined;
 
 const SNAPSHOT_PATH = path.join(os.tmpdir(), "lessonlab-e2e-class-snapshot.json");
 
-function databaseUrl() {
-  if (process.env.DATABASE_URL) return process.env.DATABASE_URL;
-  const envFile = readFileSync(".env", "utf8");
-  const match = envFile.match(/^DATABASE_URL=(.+)$/m);
-  if (!match) throw new Error("DATABASE_URL is not configured");
-  return match[1].trim();
-}
-
-function prismaClient() {
-  return new PrismaClient({ datasources: { db: { url: databaseUrl() } } });
+async function ensureTeacherFixture() {
+  const prisma = prismaClient();
+  try {
+    await ensureE2eTeacher(prisma);
+  } finally {
+    await prisma.$disconnect();
+  }
 }
 
 async function snapshotExistingClasses() {
@@ -65,6 +62,7 @@ async function removeClassesCreatedDuringRun() {
 
 export default async function globalSetup() {
   await snapshotExistingClasses();
+  await ensureTeacherFixture();
 
   worker = spawn("npm", ["run", "worker"], {
     cwd: process.cwd(),

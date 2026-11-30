@@ -10,6 +10,7 @@ import {
   topicKey,
   type LessonTopics,
 } from "@/lib/topics";
+import { requireOwnedLesson } from "@/server/repositories/ownership";
 
 const topicListSchema = z
   .array(z.string().trim().min(1).max(TOPIC_MAX))
@@ -37,11 +38,12 @@ export const lessonTopicsUpdateSchema = z.object({
 export type LessonTopicsUpdate = z.infer<typeof lessonTopicsUpdateSchema>;
 
 export async function getLessonTopics(
+  ownerId: string,
   lessonId: string,
   db: PrismaClient = defaultPrisma,
 ): Promise<LessonTopics> {
-  const lesson = await db.lesson.findUnique({
-    where: { id: lessonId },
+  const lesson = await db.lesson.findFirst({
+    where: { id: lessonId, class: { ownerId } },
     select: { topics: true },
   });
   if (!lesson) throw new NotFoundError("Lesson not found");
@@ -49,17 +51,17 @@ export async function getLessonTopics(
 }
 
 export async function updateLessonTopics(
+  ownerId: string,
   lessonId: string,
   input: unknown,
   db: PrismaClient = defaultPrisma,
 ): Promise<LessonTopics> {
   const parsed = lessonTopicsUpdateSchema.parse(input);
-  const lesson = await db.lesson.findUnique({ where: { id: lessonId }, select: { id: true } });
-  if (!lesson) throw new NotFoundError("Lesson not found");
+  const lesson = await requireOwnedLesson(ownerId, lessonId, db);
 
   const topics = normalizeLessonTopics(parsed);
   await db.lesson.update({
-    where: { id: lessonId },
+    where: { id: lesson.id },
     data: { topics, topicsEdited: true },
   });
   return topics;

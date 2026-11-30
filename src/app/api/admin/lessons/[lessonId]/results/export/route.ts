@@ -5,9 +5,9 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request, context: { params: Promise<{ lessonId: string }> }) {
-  return withAdmin(request, async () => {
+  return withAdmin(request, async ({ session }) => {
     const { lessonId } = await context.params;
-    const csv = await exportLessonCsv(lessonId);
+    const csv = await exportLessonCsv(session.userId, lessonId);
     return new Response(`\uFEFF${csv}`, {
       headers: {
         "content-type": "text/csv; charset=utf-8",

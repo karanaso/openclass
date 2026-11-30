@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { PDFDocument, StandardFonts } from "pdf-lib";
+import { loginAsTeacher } from "./helpers";
 
 async function makePdf(filePath: string, title: string) {
   const document = await PDFDocument.create();
@@ -27,10 +28,7 @@ test("teacher can upload PDFs, see live status, and handle duplicates", async ({
   await makePdf(pdfPath, `Lesson ${suffix}`);
   await writeFile(textPath, "not a pdf");
 
-  await page.goto("/el/login");
-  await page.getByLabel("Κωδικός πρόσβασης").fill("change-me");
-  await page.getByTestId("login-submit").click();
-  await expect(page).toHaveURL(/\/el\/admin/);
+  await loginAsTeacher(page);
 
   const className = `Upload class ${suffix}`;
   await page.getByTestId("new-class-name").fill(className);

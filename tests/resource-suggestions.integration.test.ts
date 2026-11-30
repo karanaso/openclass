@@ -1,11 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { nextTestAccessCode } from "./helpers/access-code";
-import type { PrismaClient } from "@prisma/client";
+import type { PrismaClient, User } from "@prisma/client";
 import { startTestInfra, type TestInfra } from "./helpers/infra";
 import { resetEnvCache } from "@/lib/env";
 
 let infra: TestInfra;
 let prisma: PrismaClient;
+let owner: User;
+let accounts: typeof import("./helpers/accounts");
 let route: typeof import("@/app/api/admin/lessons/[lessonId]/resource-suggestions/route");
 let cookie: string;
 
@@ -13,15 +15,15 @@ beforeAll(async () => {
   infra = await startTestInfra();
   process.env.DATABASE_URL = infra.databaseUrl;
   process.env.AUTH_SECRET = "a".repeat(40);
-  process.env.TEACHER_PASSWORD = "test";
   process.env.AI_PROVIDER = "mock";
   process.env.OPENAI_API_KEY = "test-key";
   resetEnvCache();
 
   prisma = (await import("@/server/db")).prisma;
+  accounts = await import("./helpers/accounts");
+  owner = await accounts.createTestUser(prisma);
+  cookie = await accounts.sessionCookieFor(owner);
   route = await import("@/app/api/admin/lessons/[lessonId]/resource-suggestions/route");
-  const session = await import("@/server/auth/session");
-  cookie = await session.createSessionToken();
 }, 180_000);
 
 afterAll(async () => {
@@ -31,7 +33,7 @@ afterAll(async () => {
 
 function request(pathname: string, init: RequestInit = {}, options: { auth?: boolean; origin?: string | null } = {}) {
   const headers = new Headers(init.headers);
-  if (options.auth !== false) headers.set("cookie", `teacher_session=${cookie}`);
+  if (options.auth !== false) headers.set("cookie", cookie);
   const origin = options.origin === undefined ? "http://localhost:3000" : options.origin;
   if (origin) headers.set("origin", origin);
   return new Request(`http://localhost:3000${pathname}`, { ...init, headers });
@@ -50,7 +52,7 @@ function postSuggestions(
 let sequence = 0;
 async function createLesson() {
   sequence += 1;
-  const classroom = await prisma.class.create({ data: { name: `Suggestions ${sequence}-${Date.now()}` } });
+  const classroom = await accounts.createOwnedClass(prisma, owner.id, { name: `Suggestions ${sequence}-${Date.now()}` });
   const lesson = await prisma.lesson.create({
     data: {
       classId: classroom.id,

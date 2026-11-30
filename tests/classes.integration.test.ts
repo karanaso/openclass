@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { nextTestAccessCode } from "./helpers/access-code";
-import type { PrismaClient } from "@prisma/client";
+import type { PrismaClient, User } from "@prisma/client";
 import { startTestInfra, type TestInfra } from "./helpers/infra";
 import { resetEnvCache } from "@/lib/env";
 import { resetStorage, getStorage } from "@/server/storage";
@@ -12,6 +12,8 @@ let infra: TestInfra;
 let prisma: PrismaClient;
 let storageRoot: string;
 let cookie: string;
+let owner: User;
+let accounts: typeof import("./helpers/accounts");
 let services: typeof import("@/server/services/classes");
 let classesRoute: typeof import("@/app/api/admin/classes/route");
 let classRoute: typeof import("@/app/api/admin/classes/[classId]/route");
@@ -23,7 +25,7 @@ let studentAccess: typeof import("@/server/services/student-access");
 
 function request(pathname: string, init: RequestInit = {}, withAuth = true) {
   const headers = new Headers(init.headers);
-  if (withAuth) headers.set("cookie", `teacher_session=${cookie}`);
+  if (withAuth) headers.set("cookie", cookie);
   headers.set("origin", "http://localhost:3000");
   if (init.body) headers.set("content-type", "application/json");
   return new Request(`http://localhost:3000${pathname}`, { ...init, headers });
@@ -34,13 +36,15 @@ beforeAll(async () => {
   storageRoot = await mkdtemp(path.join(os.tmpdir(), "lessonlab-classes-"));
   process.env.DATABASE_URL = infra.databaseUrl;
   process.env.AUTH_SECRET = "a".repeat(40);
-  process.env.TEACHER_PASSWORD = "test";
   process.env.AI_PROVIDER = "mock";
   process.env.STORAGE_ROOT = storageRoot;
   resetEnvCache();
   resetStorage();
 
   prisma = (await import("@/server/db")).prisma;
+  accounts = await import("./helpers/accounts");
+  owner = await accounts.createTestUser(prisma);
+  cookie = await accounts.sessionCookieFor(owner);
   services = await import("@/server/services/classes");
   classesRoute = await import("@/app/api/admin/classes/route");
   classRoute = await import("@/app/api/admin/classes/[classId]/route");
@@ -49,8 +53,6 @@ beforeAll(async () => {
   lessonRoute = await import("@/app/api/admin/lessons/[lessonId]/route");
   accessCodeRoute = await import("@/app/api/admin/lessons/[lessonId]/access-code/route");
   studentAccess = await import("@/server/services/student-access");
-  const session = await import("@/server/auth/session");
-  cookie = await session.createSessionToken();
 }, 120_000);
 
 afterAll(async () => {
@@ -76,37 +78,52 @@ async function createLessonFor(classId: string, title: string, checksum: string)
 
 describe("class service", () => {
   it("rejects an empty class name", async () => {
-    await expect(services.createClass({ name: "   " })).rejects.toThrow();
+    await expect(services.createClass(owner.id, { name: "   " })).rejects.toThrow();
   });
 
   it("rejects an incomplete or duplicate order", async () => {
-    const one = await services.createClass({ name: "Order A" });
-    await services.createClass({ name: "Order B" });
-    await expect(services.reorderClasses([one.id, one.id])).rejects.toThrow();
-    await expect(services.reorderClasses([one.id])).rejects.toThrow();
-    await expect(services.reorderClasses(["unknown"])).rejects.toThrow();
+    const one = await services.createClass(owner.id, { name: "Order A" });
+    await services.createClass(owner.id, { name: "Order B" });
+    await expect(services.reorderClasses(owner.id, [one.id, one.id])).rejects.toThrow();
+    await expect(services.reorderClasses(owner.id, [one.id])).rejects.toThrow();
+    await expect(services.reorderClasses(owner.id, ["unknown"])).rejects.toThrow();
   });
 
   it("scopes lessons to their own class", async () => {
-    const a = await services.createClass({ name: "Class A" });
-    const b = await services.createClass({ name: "Class B" });
+    const a = await services.createClass(owner.id, { name: "Class A" });
+    const b = await services.createClass(owner.id, { name: "Class B" });
     const lessonA = await createLessonFor(a.id, "A lesson", "checksum-a");
     const lessonB = await createLessonFor(b.id, "B lesson", "checksum-b");
 
-    const lessonsOfA = await services.listLessonsForClass(a.id);
+    const lessonsOfA = await services.listLessonsForClass(owner.id, a.id);
     expect(lessonsOfA.map((lesson) => lesson.id)).toEqual([lessonA.id]);
 
-    const detailA = await services.getLessonDetail(lessonA.id);
-    const detailB = await services.getLessonDetail(lessonB.id);
+    const detailA = await services.getLessonDetail(owner.id, lessonA.id);
+    const detailB = await services.getLessonDetail(owner.id, lessonB.id);
     expect(detailA.classId).toBe(a.id);
     expect(detailB.classId).toBe(b.id);
   });
 
+  it("isolates classes and lessons between owners", async () => {
+    const otherOwner = await accounts.createTestUser(prisma);
+    const mine = await services.createClass(owner.id, { name: "Isolation mine" });
+    const theirs = await services.createClass(otherOwner.id, { name: "Isolation theirs" });
+    const myLesson = await createLessonFor(mine.id, "Isolation mine lesson", `isolation-mine-${Math.random()}`);
+    const theirLesson = await createLessonFor(theirs.id, "Isolation theirs lesson", `isolation-theirs-${Math.random()}`);
+
+    expect((await services.listClasses(otherOwner.id)).map((item) => item.id)).toEqual([theirs.id]);
+    await expect(services.listLessonsForClass(owner.id, theirs.id)).rejects.toMatchObject({ code: "not_found" });
+    await expect(services.getLessonDetail(owner.id, theirLesson.id)).rejects.toMatchObject({ code: "not_found" });
+    await expect(services.getLessonDetail(otherOwner.id, myLesson.id)).rejects.toMatchObject({ code: "not_found" });
+    await expect(services.deleteClass(owner.id, theirs.id)).rejects.toMatchObject({ code: "not_found" });
+    expect(await prisma.class.findUnique({ where: { id: theirs.id } })).not.toBeNull();
+  });
+
   it("renames a lesson, trims the title, and keeps the original filename", async () => {
-    const classroom = await services.createClass({ name: "Rename service" });
+    const classroom = await services.createClass(owner.id, { name: "Rename service" });
     const lesson = await createLessonFor(classroom.id, "Rename source", "checksum-rename-service");
 
-    const updated = await services.updateLessonTitle(lesson.id, { title: "  Renamed lesson  " });
+    const updated = await services.updateLessonTitle(owner.id, lesson.id, { title: "  Renamed lesson  " });
     expect(updated.title).toBe("Renamed lesson");
 
     const stored = await prisma.lesson.findUniqueOrThrow({ where: { id: lesson.id } });
@@ -115,12 +132,12 @@ describe("class service", () => {
   });
 
   it("rejects blank, overlong, and unknown lesson titles", async () => {
-    const classroom = await services.createClass({ name: "Rename validation" });
+    const classroom = await services.createClass(owner.id, { name: "Rename validation" });
     const lesson = await createLessonFor(classroom.id, "Validate source", "checksum-rename-validation");
 
-    await expect(services.updateLessonTitle(lesson.id, { title: "   " })).rejects.toThrow();
-    await expect(services.updateLessonTitle(lesson.id, { title: "x".repeat(201) })).rejects.toThrow();
-    await expect(services.updateLessonTitle("missing", { title: "Valid" })).rejects.toMatchObject({
+    await expect(services.updateLessonTitle(owner.id, lesson.id, { title: "   " })).rejects.toThrow();
+    await expect(services.updateLessonTitle(owner.id, lesson.id, { title: "x".repeat(201) })).rejects.toThrow();
+    await expect(services.updateLessonTitle(owner.id, "missing", { title: "Valid" })).rejects.toMatchObject({
       code: "not_found",
     });
 
@@ -129,9 +146,9 @@ describe("class service", () => {
   });
 
   it("exposes an edited title to the student lesson data", async () => {
-    const classroom = await services.createClass({ name: "Student title" });
+    const classroom = await services.createClass(owner.id, { name: "Student title" });
     const lesson = await createLessonFor(classroom.id, "Student source", "checksum-student-title");
-    await services.updateLessonTitle(lesson.id, { title: "Student-facing title" });
+    await services.updateLessonTitle(owner.id, lesson.id, { title: "Student-facing title" });
 
     const { loadLessonForStudent } = await import("@/server/student/lesson-data");
     const data = await loadLessonForStudent({
@@ -145,12 +162,12 @@ describe("class service", () => {
   });
 
   it("deletes a class, its lessons, and its files", async () => {
-    const classroom = await services.createClass({ name: "Delete me" });
+    const classroom = await services.createClass(owner.id, { name: "Delete me" });
     const lesson = await createLessonFor(classroom.id, "Delete lesson", "checksum-delete");
     await getStorage().put(`lessons/${lesson.id}/original.pdf`, "pdf-bytes");
     expect(await getStorage().exists(`lessons/${lesson.id}/original.pdf`)).toBe(true);
 
-    const result = await services.deleteClass(classroom.id);
+    const result = await services.deleteClass(owner.id, classroom.id);
     expect(result.deletedLessonIds).toContain(lesson.id);
     expect(await prisma.class.findUnique({ where: { id: classroom.id } })).toBeNull();
     expect(await prisma.lesson.findUnique({ where: { id: lesson.id } })).toBeNull();
@@ -184,8 +201,8 @@ describe("class APIs", () => {
   });
 
   it("lists only the requested class's lessons", async () => {
-    const a = await services.createClass({ name: "API scope A" });
-    const b = await services.createClass({ name: "API scope B" });
+    const a = await services.createClass(owner.id, { name: "API scope A" });
+    const b = await services.createClass(owner.id, { name: "API scope B" });
     await createLessonFor(a.id, "Scoped A", "checksum-scope-a");
     await createLessonFor(b.id, "Scoped B", "checksum-scope-b");
 
@@ -200,7 +217,7 @@ describe("class APIs", () => {
   });
 
   it("renames a lesson through the API, trims the title, and keeps the original filename", async () => {
-    const classroom = await services.createClass({ name: "API rename" });
+    const classroom = await services.createClass(owner.id, { name: "API rename" });
     const lesson = await createLessonFor(classroom.id, "API rename source", "checksum-api-rename");
 
     const response = await lessonRoute.PATCH(
@@ -220,7 +237,7 @@ describe("class APIs", () => {
   });
 
   it("rejects invalid lesson renames and unknown lessons", async () => {
-    const classroom = await services.createClass({ name: "API rename validation" });
+    const classroom = await services.createClass(owner.id, { name: "API rename validation" });
     const lesson = await createLessonFor(classroom.id, "API validate source", "checksum-api-validate");
     const params = { params: Promise.resolve({ lessonId: lesson.id }) };
 
@@ -250,7 +267,7 @@ describe("class APIs", () => {
   });
 
   it("requires authentication and same-origin for lesson renames", async () => {
-    const classroom = await services.createClass({ name: "API rename auth" });
+    const classroom = await services.createClass(owner.id, { name: "API rename auth" });
     const lesson = await createLessonFor(classroom.id, "API auth source", "checksum-api-auth");
     const params = { params: Promise.resolve({ lessonId: lesson.id }) };
 
@@ -264,7 +281,7 @@ describe("class APIs", () => {
       new Request(`http://localhost:3000/api/admin/lessons/${lesson.id}`, {
         method: "PATCH",
         headers: {
-          cookie: `teacher_session=${cookie}`,
+          cookie,
           origin: "https://evil.example",
           "content-type": "application/json",
         },
@@ -285,7 +302,7 @@ describe("class APIs", () => {
     const crossOrigin = await classesRoute.POST(
       new Request("http://localhost:3000/api/admin/classes", {
         method: "POST",
-        headers: { cookie: `teacher_session=${cookie}`, origin: "https://evil.example", "content-type": "application/json" },
+        headers: { cookie, origin: "https://evil.example", "content-type": "application/json" },
         body: JSON.stringify({ name: "Nope" }),
       }),
     );
@@ -293,7 +310,7 @@ describe("class APIs", () => {
   });
 
   it("deletes a class through the API with confirmation", async () => {
-    const classroom = await services.createClass({ name: "API delete" });
+    const classroom = await services.createClass(owner.id, { name: "API delete" });
     const withoutConfirm = await classRoute.DELETE(
       request(`/api/admin/classes/${classroom.id}`, { method: "DELETE", body: JSON.stringify({}) }),
       { params: Promise.resolve({ classId: classroom.id }) },
@@ -309,7 +326,7 @@ describe("class APIs", () => {
   });
 
   it("regenerates a lesson access code and invalidates the previous number", async () => {
-    const classroom = await services.createClass({ name: "Access code API" });
+    const classroom = await services.createClass(owner.id, { name: "Access code API" });
     const lesson = await createLessonFor(classroom.id, "Code lesson", `code-${Math.random()}`);
     const other = await createLessonFor(classroom.id, "Other lesson", `other-${Math.random()}`);
     const params = { params: Promise.resolve({ lessonId: lesson.id }) };
@@ -330,11 +347,11 @@ describe("class APIs", () => {
     });
     const unchanged = await prisma.lesson.findUniqueOrThrow({ where: { id: other.id } });
     expect(unchanged.accessCode).toBe(other.accessCode);
-    expect((await services.getLessonDetail(lesson.id)).accessCode).toBe(body.accessCode);
+    expect((await services.getLessonDetail(owner.id, lesson.id)).accessCode).toBe(body.accessCode);
   });
 
   it("requires authentication and same origin to regenerate a code", async () => {
-    const classroom = await services.createClass({ name: "Access code auth" });
+    const classroom = await services.createClass(owner.id, { name: "Access code auth" });
     const lesson = await createLessonFor(classroom.id, "Protected code", `protected-${Math.random()}`);
     const params = { params: Promise.resolve({ lessonId: lesson.id }) };
 
@@ -347,7 +364,7 @@ describe("class APIs", () => {
     const crossOrigin = await accessCodeRoute.POST(
       new Request(`http://localhost:3000/api/admin/lessons/${lesson.id}/access-code`, {
         method: "POST",
-        headers: { cookie: `teacher_session=${cookie}`, origin: "https://evil.example" },
+        headers: { cookie, origin: "https://evil.example" },
       }),
       params,
     );

@@ -1,19 +1,28 @@
-import { jwtVerify, SignJWT } from "jose";
+import { jwtVerify, SignJWT, type JWTPayload } from "jose";
 import { cookies } from "next/headers";
+import { cache } from "react";
 import { getEnv } from "@/lib/env";
+import { prisma } from "@/server/db";
 
 export const TEACHER_COOKIE = "teacher_session";
 export const TEACHER_SESSION_TTL_SECONDS = 60 * 60 * 24 * 7;
 
-export type TeacherSession = { role: "teacher" };
+export type TeacherToken = { role: "teacher"; userId: string; username: string };
+export type TeacherSession = TeacherToken & { isSuperAdmin: boolean };
+
+export type CreateSessionInput = { userId: string; username: string };
 
 function secret(): Uint8Array {
   return new TextEncoder().encode(getEnv().AUTH_SECRET);
 }
 
-export async function createSessionToken(ttlSeconds = TEACHER_SESSION_TTL_SECONDS): Promise<string> {
-  return new SignJWT({ role: "teacher" })
+export async function createSessionToken(
+  input: CreateSessionInput,
+  ttlSeconds = TEACHER_SESSION_TTL_SECONDS,
+): Promise<string> {
+  return new SignJWT({ role: "teacher", username: input.username })
     .setProtectedHeader({ alg: "HS256" })
+    .setSubject(input.userId)
     .setIssuedAt()
     .setIssuer("lessonlab")
     .setAudience("teacher")
@@ -21,11 +30,14 @@ export async function createSessionToken(ttlSeconds = TEACHER_SESSION_TTL_SECOND
     .sign(secret());
 }
 
-export async function verifySessionToken(token: string): Promise<TeacherSession | null> {
+export async function verifySessionToken(token: string): Promise<TeacherToken | null> {
   try {
     const result = await jwtVerify(token, secret(), { issuer: "lessonlab", audience: "teacher" });
-    if (result.payload.role !== "teacher") return null;
-    return { role: "teacher" };
+    const payload: JWTPayload = result.payload;
+    if (payload.role !== "teacher") return null;
+    if (typeof payload.sub !== "string" || payload.sub.length === 0) return null;
+    if (typeof payload.username !== "string" || payload.username.length === 0) return null;
+    return { role: "teacher", userId: payload.sub, username: payload.username };
   } catch {
     return null;
   }
@@ -41,11 +53,36 @@ export function sessionCookieOptions() {
   };
 }
 
+const resolveSession = cache(async (token: string): Promise<TeacherSession | null> => {
+  const parsed = await verifySessionToken(token);
+  if (!parsed) return null;
+
+  const [user, settings] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: parsed.userId },
+      select: { id: true, username: true, disabledAt: true },
+    }),
+    prisma.appSetting.findUnique({
+      where: { id: "singleton" },
+      select: { superAdminId: true },
+    }),
+  ]);
+
+  if (!user || user.disabledAt) return null;
+
+  return {
+    role: "teacher",
+    userId: user.id,
+    username: user.username,
+    isSuperAdmin: settings?.superAdminId === user.id,
+  };
+});
+
 export async function getTeacherSession(): Promise<TeacherSession | null> {
   const store = await cookies();
   const token = store.get(TEACHER_COOKIE)?.value;
   if (!token) return null;
-  return verifySessionToken(token);
+  return resolveSession(token);
 }
 
 export function cookieValue(cookieHeader: string | null, name: string): string | null {
@@ -60,5 +97,5 @@ export function cookieValue(cookieHeader: string | null, name: string): string |
 export async function getTeacherSessionFromRequest(request: Request): Promise<TeacherSession | null> {
   const token = cookieValue(request.headers.get("cookie"), TEACHER_COOKIE);
   if (!token) return null;
-  return verifySessionToken(token);
+  return resolveSession(token);
 }

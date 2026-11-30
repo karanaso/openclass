@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { nextTestAccessCode } from "./helpers/access-code";
-import type { PrismaClient } from "@prisma/client";
+import type { PrismaClient, User } from "@prisma/client";
 import { startTestInfra, type TestInfra } from "./helpers/infra";
 import { resetEnvCache } from "@/lib/env";
 
@@ -10,20 +10,22 @@ let cardsService: typeof import("@/server/services/cards");
 let cardRoute: typeof import("@/app/api/admin/lessons/[lessonId]/cards/[cardId]/route");
 let cardsRoute: typeof import("@/app/api/admin/lessons/[lessonId]/cards/route");
 let cookie: string;
+let owner: User;
+let accounts: typeof import("./helpers/accounts");
 
 beforeAll(async () => {
   infra = await startTestInfra();
   process.env.DATABASE_URL = infra.databaseUrl;
   process.env.AUTH_SECRET = "a".repeat(40);
-  process.env.TEACHER_PASSWORD = "test";
   resetEnvCache();
 
   prisma = (await import("@/server/db")).prisma;
+  accounts = await import("./helpers/accounts");
+  owner = await accounts.createTestUser(prisma);
+  cookie = await accounts.sessionCookieFor(owner);
   cardsService = await import("@/server/services/cards");
   cardRoute = await import("@/app/api/admin/lessons/[lessonId]/cards/[cardId]/route");
   cardsRoute = await import("@/app/api/admin/lessons/[lessonId]/cards/route");
-  const session = await import("@/server/auth/session");
-  cookie = await session.createSessionToken();
 }, 120_000);
 
 afterAll(async () => {
@@ -33,7 +35,7 @@ afterAll(async () => {
 
 function request(pathname: string, init: RequestInit = {}, withAuth = true) {
   const headers = new Headers(init.headers);
-  if (withAuth) headers.set("cookie", `teacher_session=${cookie}`);
+  if (withAuth) headers.set("cookie", cookie);
   headers.set("origin", "http://localhost:3000");
   if (init.body) headers.set("content-type", "application/json");
   return new Request(`http://localhost:3000${pathname}`, { ...init, headers });
@@ -61,7 +63,9 @@ let sequence = 0;
 
 async function createLessonWithDeck(status: "READY" | "GENERATING" = "READY") {
   sequence += 1;
-  const classroom = await prisma.class.create({ data: { name: `Card editing ${sequence}-${Date.now()}` } });
+  const classroom = await accounts.createOwnedClass(prisma, owner.id, {
+    name: `Card editing ${sequence}-${Date.now()}`,
+  });
   const lesson = await prisma.lesson.create({
     data: {
       classId: classroom.id,
@@ -117,7 +121,7 @@ async function translationsFor(cardId: string) {
 describe("card editing service", () => {
   it("lists cards in deck order with both locale translations", async () => {
     const { lesson } = await createLessonWithDeck();
-    const listed = await cardsService.listLessonCards(lesson.id);
+    const listed = await cardsService.listLessonCards(owner.id, lesson.id);
 
     expect(listed).toHaveLength(2);
     expect(listed.map((card) => card.position)).toEqual([1, 2]);
@@ -130,7 +134,7 @@ describe("card editing service", () => {
   it("updates both locale variants and returns the saved card", async () => {
     const { lesson, cards } = await createLessonWithDeck();
 
-    const saved = await cardsService.updateCardTranslations(lesson.id, cards[0].id, {
+    const saved = await cardsService.updateCardTranslations(owner.id, lesson.id, cards[0].id, {
       translations: {
         el: { prompt: "Νέα ερώτηση", answer: "Νέα απάντηση" },
         en: { prompt: "New prompt", answer: "New answer" },
@@ -154,7 +158,7 @@ describe("card editing service", () => {
     const before = await translationsFor(cards[0].id);
 
     await expect(
-      cardsService.updateCardTranslations(lesson.id, cards[0].id, {
+      cardsService.updateCardTranslations(owner.id, lesson.id, cards[0].id, {
         translations: {
           el: { prompt: "   ", answer: "Απάντηση" },
           en: { prompt: "Prompt", answer: "Answer" },
@@ -170,7 +174,7 @@ describe("card editing service", () => {
     const before = await translationsFor(cards[0].id);
 
     await expect(
-      cardsService.updateCardTranslations(lesson.id, cards[0].id, {
+      cardsService.updateCardTranslations(owner.id, lesson.id, cards[0].id, {
         translations: {
           el: { prompt: "Μόνο ελληνικά", answer: "Μόνο ελληνικά" },
         },
@@ -187,7 +191,7 @@ describe("card editing service", () => {
     const secondBefore = await translationsFor(second.cards[0].id);
 
     await expect(
-      cardsService.updateCardTranslations(first.lesson.id, second.cards[0].id, {
+      cardsService.updateCardTranslations(owner.id, first.lesson.id, second.cards[0].id, {
         translations: {
           el: { prompt: "Λάθος μάθημα", answer: "Λάθος μάθημα" },
           en: { prompt: "Wrong lesson", answer: "Wrong lesson" },
@@ -199,6 +203,26 @@ describe("card editing service", () => {
     expect(await translationsFor(second.cards[0].id)).toEqual(secondBefore);
   });
 
+  it("rejects another owner's lesson without changing its cards", async () => {
+    const otherOwner = await accounts.createTestUser(prisma);
+    const { lesson, cards } = await createLessonWithDeck();
+    const before = await translationsFor(cards[0].id);
+
+    await expect(cardsService.listLessonCards(otherOwner.id, lesson.id)).rejects.toMatchObject({
+      code: "not_found",
+    });
+    await expect(
+      cardsService.updateCardTranslations(otherOwner.id, lesson.id, cards[0].id, {
+        translations: {
+          el: { prompt: "Ξένη ερώτηση", answer: "Ξένη απάντηση" },
+          en: { prompt: "Foreign prompt", answer: "Foreign answer" },
+        },
+      }),
+    ).rejects.toMatchObject({ code: "not_found" });
+
+    expect(await translationsFor(cards[0].id)).toEqual(before);
+  });
+
   it("rejects an unknown lesson or card", async () => {
     const { lesson, cards } = await createLessonWithDeck();
     const validInput = {
@@ -208,8 +232,8 @@ describe("card editing service", () => {
       },
     };
 
-    await expect(cardsService.updateCardTranslations("missing-lesson", cards[0].id, validInput)).rejects.toThrow();
-    await expect(cardsService.updateCardTranslations(lesson.id, "missing-card", validInput)).rejects.toThrow();
+    await expect(cardsService.updateCardTranslations(owner.id, "missing-lesson", cards[0].id, validInput)).rejects.toThrow();
+    await expect(cardsService.updateCardTranslations(owner.id, lesson.id, "missing-card", validInput)).rejects.toThrow();
   });
 
   it("rejects edits while the lesson is not ready", async () => {
@@ -217,7 +241,7 @@ describe("card editing service", () => {
     const before = await translationsFor(cards[0].id);
 
     await expect(
-      cardsService.updateCardTranslations(lesson.id, cards[0].id, {
+      cardsService.updateCardTranslations(owner.id, lesson.id, cards[0].id, {
         translations: {
           el: { prompt: "Πρόωρη ερώτηση", answer: "Πρόωρη απάντηση" },
           en: { prompt: "Early prompt", answer: "Early answer" },
@@ -277,7 +301,7 @@ describe("card editing service", () => {
     });
 
     const before = await snapshot();
-    await cardsService.updateCardTranslations(lesson.id, cards[0].id, {
+    await cardsService.updateCardTranslations(owner.id, lesson.id, cards[0].id, {
       translations: {
         el: { prompt: "Μόνο η κάρτα αλλάζει", answer: "Μόνο η κάρτα αλλάζει" },
         en: { prompt: "Only the card changes", answer: "Only the card changes" },
@@ -299,7 +323,7 @@ describe("card editing service", () => {
     it("appends a new card after the last card", async () => {
       const { lesson, cards } = await createLessonWithDeck();
 
-      const saved = await cardsService.createCard(lesson.id, validInput);
+      const saved = await cardsService.createCard(owner.id, lesson.id, validInput);
 
       expect(saved.position).toBe(3);
       expect(saved.sourcePage).toBe(2);
@@ -321,7 +345,7 @@ describe("card editing service", () => {
       const { lesson } = await createLessonWithDeck();
 
       await expect(
-        cardsService.createCard(lesson.id, {
+        cardsService.createCard(owner.id, lesson.id, {
           sourcePage: 1,
           translations: {
             el: { prompt: "   ", answer: "Απάντηση" },
@@ -337,7 +361,7 @@ describe("card editing service", () => {
       const { lesson } = await createLessonWithDeck();
 
       await expect(
-        cardsService.createCard(lesson.id, {
+        cardsService.createCard(owner.id, lesson.id, {
           sourcePage: 1,
           translations: { el: { prompt: "Μόνο ελληνικά", answer: "Μόνο ελληνικά" } },
         }),
@@ -349,7 +373,7 @@ describe("card editing service", () => {
     it("rejects a source page outside the lesson", async () => {
       const { lesson } = await createLessonWithDeck();
 
-      await expect(cardsService.createCard(lesson.id, { ...validInput, sourcePage: 3 })).rejects.toThrow();
+      await expect(cardsService.createCard(owner.id, lesson.id, { ...validInput, sourcePage: 3 })).rejects.toThrow();
 
       expect(await prisma.card.count({ where: { lessonId: lesson.id } })).toBe(2);
     });
@@ -357,7 +381,7 @@ describe("card editing service", () => {
     it("rejects creation while the lesson is not ready", async () => {
       const { lesson } = await createLessonWithDeck("GENERATING");
 
-      await expect(cardsService.createCard(lesson.id, validInput)).rejects.toThrow();
+      await expect(cardsService.createCard(owner.id, lesson.id, validInput)).rejects.toThrow();
 
       expect(await prisma.card.count({ where: { lessonId: lesson.id } })).toBe(2);
     });

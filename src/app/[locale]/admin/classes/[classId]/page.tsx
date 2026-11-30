@@ -9,6 +9,7 @@ import { Link } from "@/i18n/navigation";
 import { formatDate, formatNumber } from "@/lib/format";
 import type { Locale } from "@/lib/locale";
 import { getClassWithLessons } from "@/server/services/classes";
+import { requireTeacher } from "@/server/auth/guard";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
@@ -22,10 +23,11 @@ export default async function ClassDetailPage({
   const { locale, classId } = await params;
   setRequestLocale(locale);
   const t = await getTranslations("admin");
+  const session = await requireTeacher();
 
   let classroom;
   try {
-    classroom = await getClassWithLessons(classId);
+    classroom = await getClassWithLessons(session.userId, classId);
   } catch {
     notFound();
   }

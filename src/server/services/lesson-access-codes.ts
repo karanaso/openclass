@@ -42,12 +42,13 @@ export async function assignAccessCode(
 }
 
 export async function regenerateAccessCode(
+  ownerId: string,
   lessonId: string,
   db: AccessCodeDb = defaultPrisma,
   generate: GenerateAccessCode = newLessonAccessCode,
 ): Promise<string> {
-  const lesson = await db.lesson.findUnique({
-    where: { id: lessonId },
+  const lesson = await db.lesson.findFirst({
+    where: { id: lessonId, class: { ownerId } },
     select: { id: true, accessCode: true },
   });
   if (!lesson) throw new AppError("not_found", "Lesson not found", 404);

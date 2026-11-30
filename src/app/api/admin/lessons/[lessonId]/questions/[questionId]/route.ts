@@ -10,9 +10,9 @@ export async function PATCH(
 ) {
   return withAdmin(
     request,
-    async () => {
+    async ({ session }) => {
       const { lessonId, questionId } = await context.params;
-      const question = await updateQuestion(lessonId, questionId, await request.json());
+      const question = await updateQuestion(session.userId, lessonId, questionId, await request.json());
       return json({ question });
     },
     { mutation: true },

@@ -10,9 +10,9 @@ export async function POST(
 ) {
   return withAdmin(
     request,
-    async () => {
+    async ({ session }) => {
       const { lessonId } = await context.params;
-      const question = await createQuestion(lessonId, await request.json());
+      const question = await createQuestion(session.userId, lessonId, await request.json());
       return json({ question }, 201);
     },
     { mutation: true },

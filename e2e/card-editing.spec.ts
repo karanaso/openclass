@@ -1,19 +1,10 @@
-import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
-import { PrismaClient } from "@prisma/client";
-
-function databaseUrl() {
-  if (process.env.DATABASE_URL) return process.env.DATABASE_URL;
-  const envFile = readFileSync(".env", "utf8");
-  const match = envFile.match(/^DATABASE_URL=(.+)$/m);
-  if (!match) throw new Error("DATABASE_URL is not configured");
-  return match[1].trim();
-}
+import { createOwnedClass, loginAsTeacher, prismaClient } from "./helpers";
 
 test("teacher can edit deck card content in both locales", async ({ page }) => {
   test.setTimeout(120_000);
   const suffix = Date.now().toString(36);
-  const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl() } } });
+  const prisma = prismaClient();
 
   const greekPrompt = `Επεξεργασμένη ερώτηση ${suffix}`;
   const greekAnswer = `Επεξεργασμένη απάντηση ${suffix}`;
@@ -25,7 +16,7 @@ test("teacher can edit deck card content in both locales", async ({ page }) => {
   const newEnglishAnswer = `New answer ${suffix}`;
 
   try {
-    const classroom = await prisma.class.create({ data: { name: `Card editing class ${suffix}` } });
+    const classroom = await createOwnedClass(prisma, { name: `Card editing class ${suffix}` });
     const lesson = await prisma.lesson.create({
       data: {
         classId: classroom.id,
@@ -56,10 +47,7 @@ test("teacher can edit deck card content in both locales", async ({ page }) => {
       },
     });
 
-    await page.goto("/el/login");
-    await page.getByLabel("Κωδικός πρόσβασης").fill("change-me");
-    await page.getByTestId("login-submit").click();
-    await expect(page).toHaveURL(/\/el\/admin/);
+    await loginAsTeacher(page);
 
     await page.goto(`/el/admin/lessons/${lesson.id}`);
     await expect(page.getByRole("heading", { name: lesson.title })).toBeVisible();

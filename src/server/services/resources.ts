@@ -116,18 +116,23 @@ function toView(resource: ResourceRecord): LessonResourceView {
 }
 
 async function assertLessonExists(
+  ownerId: string,
   lessonId: string,
   db: PrismaClient | Prisma.TransactionClient,
 ): Promise<void> {
-  const lesson = await db.lesson.findUnique({ where: { id: lessonId }, select: { id: true } });
+  const lesson = await db.lesson.findFirst({
+    where: { id: lessonId, class: { ownerId } },
+    select: { id: true },
+  });
   if (!lesson) throw new NotFoundError("Lesson not found");
 }
 
 export async function listLessonResources(
+  ownerId: string,
   lessonId: string,
   db: PrismaClient = defaultPrisma,
 ): Promise<LessonResourceView[]> {
-  await assertLessonExists(lessonId, db);
+  await assertLessonExists(ownerId, lessonId, db);
   const resources = await db.lessonResource.findMany({
     where: { lessonId, status: { not: "DISMISSED" } },
     orderBy: [{ position: "asc" }, { createdAt: "asc" }],
@@ -136,6 +141,7 @@ export async function listLessonResources(
 }
 
 export async function createManualResource(
+  ownerId: string,
   lessonId: string,
   input: unknown,
   db: PrismaClient = defaultPrisma,
@@ -145,7 +151,7 @@ export async function createManualResource(
   const fingerprint = fingerprintFor(normalized.fingerprintInput);
 
   return db.$transaction(async (tx) => {
-    await assertLessonExists(lessonId, tx);
+    await assertLessonExists(ownerId, lessonId, tx);
 
     const duplicate = await tx.lessonResource.findUnique({
       where: { lessonId_fingerprint: { lessonId, fingerprint } },
@@ -181,6 +187,7 @@ export async function createManualResource(
 }
 
 export async function updateResource(
+  ownerId: string,
   lessonId: string,
   resourceId: string,
   input: unknown,
@@ -190,7 +197,7 @@ export async function updateResource(
 
   return db.$transaction(async (tx) => {
     const existing = await tx.lessonResource.findFirst({
-      where: { id: resourceId, lessonId },
+      where: { id: resourceId, lessonId, lesson: { class: { ownerId } } },
     });
     if (!existing) throw new NotFoundError("Resource not found");
 
@@ -244,13 +251,14 @@ export async function updateResource(
 }
 
 export async function deleteResource(
+  ownerId: string,
   lessonId: string,
   resourceId: string,
   db: PrismaClient = defaultPrisma,
 ): Promise<void> {
   await db.$transaction(async (tx) => {
     const existing = await tx.lessonResource.findFirst({
-      where: { id: resourceId, lessonId },
+      where: { id: resourceId, lessonId, lesson: { class: { ownerId } } },
       select: { id: true, status: true },
     });
     if (!existing) throw new NotFoundError("Resource not found");
@@ -271,6 +279,7 @@ export type CreateSuggestedResourcesResult = {
 };
 
 export async function createSuggestedResources(
+  ownerId: string,
   lessonId: string,
   candidates: ResourceCandidate[],
   db: PrismaClient = defaultPrisma,
@@ -278,7 +287,7 @@ export async function createSuggestedResources(
   if (candidates.length === 0) return { created: 0, resources: [] };
 
   return db.$transaction(async (tx) => {
-    await assertLessonExists(lessonId, tx);
+    await assertLessonExists(ownerId, lessonId, tx);
 
     const existingCount = await tx.lessonResource.count({ where: { lessonId } });
     const remaining = Math.max(0, MAX_RESOURCES_PER_LESSON - existingCount);

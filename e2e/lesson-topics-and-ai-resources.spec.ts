@@ -1,25 +1,16 @@
-import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
-import { PrismaClient } from "@prisma/client";
-
-function databaseUrl() {
-  if (process.env.DATABASE_URL) return process.env.DATABASE_URL;
-  const envFile = readFileSync(".env", "utf8");
-  const match = envFile.match(/^DATABASE_URL=(.+)$/m);
-  if (!match) throw new Error("DATABASE_URL is not configured");
-  return match[1].trim();
-}
+import { createOwnedClass, loginAsTeacher, prismaClient } from "./helpers";
 
 test("teacher edits topics, approves AI suggestions, and students see only approved resources", async ({
   page,
 }) => {
   test.setTimeout(120_000);
   const suffix = Date.now().toString(36);
-  const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl() } } });
+  const prisma = prismaClient();
   const greekTopic = `ΜοναδικόΘέμα${suffix}`;
 
   try {
-    const classroom = await prisma.class.create({ data: { name: `Topics class ${suffix}` } });
+    const classroom = await createOwnedClass(prisma, { name: `Topics class ${suffix}` });
     const lesson = await prisma.lesson.create({
       data: {
         classId: classroom.id,
@@ -50,10 +41,7 @@ test("teacher edits topics, approves AI suggestions, and students see only appro
       ],
     });
 
-    await page.goto("/el/login");
-    await page.getByLabel("Κωδικός πρόσβασης").fill("change-me");
-    await page.getByTestId("login-submit").click();
-    await expect(page).toHaveURL(/\/el\/admin/);
+    await loginAsTeacher(page);
 
     await page.goto(`/el/admin/lessons/${lesson.id}`);
     await expect(page.getByTestId("lesson-topics-editor")).toBeVisible();

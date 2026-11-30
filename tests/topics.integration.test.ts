@@ -1,11 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { nextTestAccessCode } from "./helpers/access-code";
-import type { PrismaClient } from "@prisma/client";
+import type { PrismaClient, User } from "@prisma/client";
 import { startTestInfra, type TestInfra } from "./helpers/infra";
 import { resetEnvCache } from "@/lib/env";
 
 let infra: TestInfra;
 let prisma: PrismaClient;
+let owner: User;
+let accounts: typeof import("./helpers/accounts");
 let topicsService: typeof import("@/server/services/topics");
 let topicsRoute: typeof import("@/app/api/admin/lessons/[lessonId]/topics/route");
 let cookie: string;
@@ -14,14 +16,14 @@ beforeAll(async () => {
   infra = await startTestInfra();
   process.env.DATABASE_URL = infra.databaseUrl;
   process.env.AUTH_SECRET = "a".repeat(40);
-  process.env.TEACHER_PASSWORD = "test";
   resetEnvCache();
 
   prisma = (await import("@/server/db")).prisma;
+  accounts = await import("./helpers/accounts");
+  owner = await accounts.createTestUser(prisma);
+  cookie = await accounts.sessionCookieFor(owner);
   topicsService = await import("@/server/services/topics");
   topicsRoute = await import("@/app/api/admin/lessons/[lessonId]/topics/route");
-  const session = await import("@/server/auth/session");
-  cookie = await session.createSessionToken();
 }, 180_000);
 
 afterAll(async () => {
@@ -31,7 +33,7 @@ afterAll(async () => {
 
 function request(pathname: string, init: RequestInit = {}, options: { auth?: boolean; origin?: string | null } = {}) {
   const headers = new Headers(init.headers);
-  if (options.auth !== false) headers.set("cookie", `teacher_session=${cookie}`);
+  if (options.auth !== false) headers.set("cookie", cookie);
   const origin = options.origin === undefined ? "http://localhost:3000" : options.origin;
   if (origin) headers.set("origin", origin);
   if (init.body) headers.set("content-type", "application/json");
@@ -52,7 +54,7 @@ function patchTopics(
 let sequence = 0;
 async function createLesson() {
   sequence += 1;
-  const classroom = await prisma.class.create({ data: { name: `Topics ${sequence}-${Date.now()}` } });
+  const classroom = await accounts.createOwnedClass(prisma, owner.id, { name: `Topics ${sequence}-${Date.now()}` });
   return prisma.lesson.create({
     data: {
       classId: classroom.id,
@@ -72,7 +74,7 @@ async function createLesson() {
 describe("lesson topics service and route", () => {
   it("saves, normalizes, and clears topics", async () => {
     const lesson = await createLesson();
-    const saved = await topicsService.updateLessonTopics(lesson.id, {
+    const saved = await topicsService.updateLessonTopics(owner.id, lesson.id, {
       el: ["  Φωτοσύνθεση ", "Χλωροφύλλη"],
       en: [" Photosynthesis ", "Chlorophyll"],
     });
@@ -83,15 +85,15 @@ describe("lesson topics service and route", () => {
 
     const stored = await prisma.lesson.findUniqueOrThrow({ where: { id: lesson.id } });
     expect(stored.topicsEdited).toBe(true);
-    await expect(topicsService.getLessonTopics(lesson.id)).resolves.toEqual(saved);
+    await expect(topicsService.getLessonTopics(owner.id, lesson.id)).resolves.toEqual(saved);
 
-    const cleared = await topicsService.updateLessonTopics(lesson.id, { el: [], en: [] });
+    const cleared = await topicsService.updateLessonTopics(owner.id, lesson.id, { el: [], en: [] });
     expect(cleared).toEqual({ el: [], en: [] });
   });
 
   it("rejects empty, duplicate, and oversized topics without changing stored values", async () => {
     const lesson = await createLesson();
-    await topicsService.updateLessonTopics(lesson.id, { el: ["Αρχικό"], en: ["Original"] });
+    await topicsService.updateLessonTopics(owner.id, lesson.id, { el: ["Αρχικό"], en: ["Original"] });
 
     for (const body of [
       { el: [""], en: [] },
@@ -103,7 +105,7 @@ describe("lesson topics service and route", () => {
       expect(response.status).toBe(422);
     }
 
-    await expect(topicsService.getLessonTopics(lesson.id)).resolves.toEqual({
+    await expect(topicsService.getLessonTopics(owner.id, lesson.id)).resolves.toEqual({
       el: ["Αρχικό"],
       en: ["Original"],
     });

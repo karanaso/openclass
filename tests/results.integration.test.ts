@@ -3,12 +3,14 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { nextTestAccessCode } from "./helpers/access-code";
-import type { PrismaClient } from "@prisma/client";
+import type { PrismaClient, User } from "@prisma/client";
 import { startTestInfra, type TestInfra } from "./helpers/infra";
 import { resetEnvCache } from "@/lib/env";
 
 let infra: TestInfra;
 let prisma: PrismaClient;
+let owner: User;
+let accounts: typeof import("./helpers/accounts");
 let results: typeof import("@/server/services/results");
 let storageRoot: string;
 
@@ -17,11 +19,12 @@ beforeAll(async () => {
   storageRoot = await mkdtemp(path.join(os.tmpdir(), "lessonlab-results-"));
   process.env.DATABASE_URL = infra.databaseUrl;
   process.env.AUTH_SECRET = "a".repeat(40);
-  process.env.TEACHER_PASSWORD = "test";
   process.env.AI_PROVIDER = "mock";
   process.env.STORAGE_ROOT = storageRoot;
   resetEnvCache();
   prisma = (await import("@/server/db")).prisma;
+  accounts = await import("./helpers/accounts");
+  owner = await accounts.createTestUser(prisma);
   results = await import("@/server/services/results");
 }, 120_000);
 
@@ -32,7 +35,7 @@ afterAll(async () => {
 });
 
 async function seed() {
-  const classroom = await prisma.class.create({ data: { name: "Class Results" } });
+  const classroom = await accounts.createOwnedClass(prisma, owner.id, { name: "Class Results" });
   const lessonA = await prisma.lesson.create({
     data: {
       classId: classroom.id,
@@ -155,7 +158,7 @@ async function seed() {
 describe("results analytics", () => {
   it("computes lesson statistics and sorts weak questions first", async () => {
     const { lessonA } = await seed();
-    const report = await results.getLessonResults(lessonA.id);
+    const report = await results.getLessonResults(owner.id, lessonA.id);
 
     expect(report.stats.count).toBe(3);
     expect(report.stats.average).toBe(50);
@@ -208,7 +211,7 @@ describe("results analytics", () => {
       },
     });
 
-    const report = await results.getLessonResults(lessonA.id);
+    const report = await results.getLessonResults(owner.id, lessonA.id);
     expect(report.stats.count).toBe(4);
     expect(report.stats.uniqueStudents).toBe(3);
     expect(report.modeStats).toEqual([
@@ -225,7 +228,7 @@ describe("results analytics", () => {
 
   it("computes class summaries and per-student averages", async () => {
     const { classroom } = await seed();
-    const report = await results.getClassResults(classroom.id);
+    const report = await results.getClassResults(owner.id, classroom.id);
     expect(report.stats.attempts).toBe(4);
     expect(report.stats.students).toBe(3);
     expect(report.stats.average).toBe(45);
@@ -237,7 +240,7 @@ describe("results analytics", () => {
 
   it("exports lesson and class CSVs with escaping", async () => {
     const { classroom, lessonA } = await seed();
-    const lessonCsv = await results.exportLessonCsv(lessonA.id);
+    const lessonCsv = await results.exportLessonCsv(owner.id, lessonA.id);
     expect(lessonCsv.split("\r\n")[0]).toBe(
       "lesson,student,school,mode,score,max_score,percentage,passed,duration_ms,completed_at",
     );
@@ -246,7 +249,7 @@ describe("results analytics", () => {
     expect(lessonCsv).toContain("School B");
     expect(lessonCsv.split("\r\n")).toHaveLength(4);
 
-    const classCsv = await results.exportClassCsv(classroom.id);
+    const classCsv = await results.exportClassCsv(owner.id, classroom.id);
     expect(classCsv).toContain("Class Results");
     expect(classCsv).toContain("School C");
     expect(classCsv.split("\r\n")).toHaveLength(5);
@@ -254,10 +257,10 @@ describe("results analytics", () => {
 
   it("deletes attempts and updates statistics", async () => {
     const { lessonA } = await seed();
-    const before = await results.getLessonResults(lessonA.id);
+    const before = await results.getLessonResults(owner.id, lessonA.id);
     const target = before.attempts.find((attempt) => attempt.percentage === 0)!;
-    await results.deleteAttempt(target.id);
-    const after = await results.getLessonResults(lessonA.id);
+    await results.deleteAttempt(owner.id, target.id);
+    const after = await results.getLessonResults(owner.id, lessonA.id);
     expect(after.stats.count).toBe(2);
     expect(after.attempts.some((attempt) => attempt.id === target.id)).toBe(false);
   });

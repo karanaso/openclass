@@ -1,53 +1,114 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { isAuthConfigured, verifyTeacherPassword } from "@/server/auth/password";
+import { AppError, RateLimitError } from "@/lib/errors";
+import { authenticateAccount, isUniqueUsernameError, registerAccount } from "@/server/auth/accounts";
 import { assertLoginAllowed, clearLoginFailures, clientIpFromHeaders, recordLoginFailure } from "@/server/auth/rate-limit";
 import { createSessionToken, sessionCookieOptions, TEACHER_COOKIE } from "@/server/auth/session";
 import { clientIp } from "@/server/auth/guard";
-import { RateLimitError } from "@/lib/errors";
+import { normalizeUsername, passwordSchema, usernameSchema } from "@/server/auth/username";
 
 export const runtime = "nodejs";
 
-const bodySchema = z.object({ password: z.string().min(1).max(500) });
+const bodySchema = z
+  .object({
+    username: usernameSchema,
+    password: passwordSchema,
+    confirmPassword: z.string().min(1).max(128),
+    inviteToken: z.string().min(1).max(500).optional(),
+  })
+  .refine((value) => value.password === value.confirmPassword, {
+    path: ["confirmPassword"],
+    message: "Passwords do not match",
+  });
+
+function errorResponse(status: number, code: string, message: string, headers?: Record<string, string>) {
+  return NextResponse.json({ error: { code, message } }, { status, headers });
+}
 
 export async function POST(request: Request) {
-  if (!isAuthConfigured()) {
-    return NextResponse.json({ error: { code: "auth_not_configured", message: "Authentication is not configured" } }, { status: 503 });
-  }
-
   const ip = clientIp(request) || clientIpFromHeaders(request.headers);
-  try {
-    await assertLoginAllowed(ip);
-  } catch (error) {
-    if (error instanceof RateLimitError) {
-      return NextResponse.json(
-        { error: { code: "rate_limited", message: "Too many attempts" } },
-        { status: 429, headers: { "Retry-After": String(error.retryAfterSeconds) } },
-      );
-    }
-    throw error;
-  }
 
   let body: unknown;
   try {
     body = await request.json();
   } catch {
-    return NextResponse.json({ error: { code: "validation_error", message: "Invalid request" } }, { status: 422 });
+    await recordLoginFailure(ip);
+    return errorResponse(422, "validation_error", "Invalid request");
   }
 
   const parsed = bodySchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: { code: "validation_error", message: "Invalid request" } }, { status: 422 });
-  }
-
-  const valid = await verifyTeacherPassword(parsed.data.password);
-  if (!valid) {
     await recordLoginFailure(ip);
-    return NextResponse.json({ error: { code: "invalid_credentials", message: "Invalid credentials" } }, { status: 401 });
+    return errorResponse(422, "validation_error", "Invalid request");
   }
 
-  await clearLoginFailures(ip);
-  const response = NextResponse.json({ ok: true });
-  response.cookies.set(TEACHER_COOKIE, await createSessionToken(), sessionCookieOptions());
+  const username = normalizeUsername(parsed.data.username);
+  try {
+    await assertLoginAllowed(ip, username);
+  } catch (error) {
+    if (error instanceof RateLimitError) {
+      return errorResponse(429, "rate_limited", "Too many attempts", {
+        "Retry-After": String(error.retryAfterSeconds),
+      });
+    }
+    throw error;
+  }
+
+  let user;
+  try {
+    const authentication = await authenticateAccount(username, parsed.data.password);
+    if (authentication.kind === "invalid") {
+      await recordLoginFailure(ip, username);
+      return errorResponse(401, "invalid_credentials", "Invalid credentials");
+    }
+    if (authentication.kind === "ok") {
+      user = authentication.user;
+    }
+  } catch (error) {
+    if (error instanceof AppError) {
+      return errorResponse(error.status, error.code, error.message);
+    }
+    throw error;
+  }
+
+  if (!user) {
+    try {
+      user = await registerAccount({
+        username: parsed.data.username,
+        password: parsed.data.password,
+        inviteToken: parsed.data.inviteToken,
+      });
+    } catch (error) {
+      if (isUniqueUsernameError(error)) {
+        const authentication = await authenticateAccount(username, parsed.data.password);
+        if (authentication.kind === "ok") {
+          user = authentication.user;
+        } else {
+          await recordLoginFailure(ip, username);
+          return errorResponse(401, "invalid_credentials", "Invalid credentials");
+        }
+      } else if (error instanceof AppError) {
+        if (error.code === "invalid_invite" || error.code === "registration_disabled") {
+          await recordLoginFailure(ip, username);
+        }
+        return errorResponse(error.status, error.code, error.message);
+      } else {
+        throw error;
+      }
+    }
+  }
+
+  if (!user) {
+    await recordLoginFailure(ip, username);
+    return errorResponse(401, "invalid_credentials", "Invalid credentials");
+  }
+
+  await clearLoginFailures(ip, username);
+  const response = NextResponse.json({ ok: true, user: { username: user.username } });
+  response.cookies.set(
+    TEACHER_COOKIE,
+    await createSessionToken({ userId: user.id, username: user.username }),
+    sessionCookieOptions(),
+  );
   return response;
 }

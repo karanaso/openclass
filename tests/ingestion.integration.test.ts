@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { PrismaClient } from "@prisma/client";
+import type { PrismaClient, User } from "@prisma/client";
 import type { Worker } from "bullmq";
 import { startTestInfra, type TestInfra } from "./helpers/infra";
 import { makeTestPdf } from "./helpers/pdf";
@@ -13,6 +13,8 @@ let infra: TestInfra;
 let prisma: PrismaClient;
 let storageRoot: string;
 let cookie: string;
+let owner: User;
+let accounts: typeof import("./helpers/accounts");
 let pdfBytes: Uint8Array;
 let ingestion: typeof import("@/server/services/ingestion");
 let control: typeof import("@/server/services/lesson-control");
@@ -23,7 +25,7 @@ let worker: Worker | null = null;
 
 function authRequest(pathname: string, init: RequestInit = {}) {
   const headers = new Headers(init.headers);
-  headers.set("cookie", `teacher_session=${cookie}`);
+  headers.set("cookie", cookie);
   headers.set("origin", "http://localhost:3000");
   return new Request(`http://localhost:3000${pathname}`, { ...init, headers });
 }
@@ -34,7 +36,6 @@ beforeAll(async () => {
   process.env.DATABASE_URL = infra.databaseUrl;
   process.env.REDIS_URL = infra.redisUrl;
   process.env.AUTH_SECRET = "a".repeat(40);
-  process.env.TEACHER_PASSWORD = "test";
   process.env.AI_PROVIDER = "mock";
   process.env.STORAGE_ROOT = storageRoot;
   process.env.GENERATION_MAX_ATTEMPTS = "1";
@@ -49,12 +50,13 @@ beforeAll(async () => {
   queueModule = await import("@/server/queue");
   await queueModule.closeLessonQueue();
   prisma = (await import("@/server/db")).prisma;
+  accounts = await import("./helpers/accounts");
+  owner = await accounts.createTestUser(prisma);
+  cookie = await accounts.sessionCookieFor(owner);
   ingestion = await import("@/server/services/ingestion");
   control = await import("@/server/services/lesson-control");
   uploadRoute = await import("@/app/api/admin/classes/[classId]/lessons/route");
   eventsRoute = await import("@/app/api/admin/lessons/[lessonId]/events/route");
-  const session = await import("@/server/auth/session");
-  cookie = await session.createSessionToken();
   pdfBytes = await makeTestPdf();
 }, 120_000);
 
@@ -69,7 +71,7 @@ afterAll(async () => {
 });
 
 async function createClass(name: string) {
-  return prisma.class.create({ data: { name } });
+  return accounts.createOwnedClass(prisma, owner.id, { name });
 }
 
 function pdfFile(name = "lesson.pdf") {
@@ -80,7 +82,7 @@ function pdfFile(name = "lesson.pdf") {
 describe("upload ingestion", () => {
   it("accepts a PDF and rejects a non-PDF in the same batch", async () => {
     const classroom = await createClass("Ingest class");
-    const results = await ingestion.ingestUploads(classroom.id, [
+    const results = await ingestion.ingestUploads(owner.id, classroom.id, [
       pdfFile("photosynthesis.pdf"),
       new File(["not a pdf"], "notes.txt", { type: "text/plain" }),
     ]);
@@ -98,9 +100,27 @@ describe("upload ingestion", () => {
     expect(job).toBeTruthy();
   });
 
+  it("rejects uploads and lesson control for another owner's class", async () => {
+    const otherOwner = await accounts.createTestUser(prisma);
+    const classroom = await accounts.createOwnedClass(prisma, owner.id, { name: "Owned elsewhere" });
+
+    await expect(
+      ingestion.ingestUploads(otherOwner.id, classroom.id, [pdfFile("foreign.pdf")]),
+    ).rejects.toMatchObject({ code: "not_found" });
+    expect(await prisma.lesson.count({ where: { classId: classroom.id } })).toBe(0);
+
+    const uploaded = await ingestion.ingestUploads(owner.id, classroom.id, [pdfFile("owned.pdf")]);
+    await expect(control.cancelLesson(otherOwner.id, uploaded[0].lessonId!)).rejects.toMatchObject({
+      code: "not_found",
+    });
+    expect((await prisma.lesson.findUniqueOrThrow({ where: { id: uploaded[0].lessonId! } })).status).toBe(
+      "QUEUED",
+    );
+  });
+
   it("rejects a corrupt PDF and an oversized file", async () => {
     const classroom = await createClass("Invalid class");
-    const corrupt = await ingestion.ingestUploads(classroom.id, [
+    const corrupt = await ingestion.ingestUploads(owner.id, classroom.id, [
       new File([new TextEncoder().encode("%PDF-1.7 broken")], "broken.pdf", { type: "application/pdf" }),
     ]);
     expect(corrupt[0].status).toBe("rejected");
@@ -108,7 +128,7 @@ describe("upload ingestion", () => {
     const original = process.env.MAX_UPLOAD_BYTES;
     process.env.MAX_UPLOAD_BYTES = "10";
     resetEnvCache();
-    const oversized = await ingestion.ingestUploads(classroom.id, [pdfFile()]);
+    const oversized = await ingestion.ingestUploads(owner.id, classroom.id, [pdfFile()]);
     expect(oversized[0].status).toBe("rejected");
     expect(oversized[0].reason).toMatch(/limit/i);
     process.env.MAX_UPLOAD_BYTES = original;
@@ -118,6 +138,7 @@ describe("upload ingestion", () => {
   it("assigns a unique nine-digit code to every accepted lesson", async () => {
     const classroom = await createClass("Codes class");
     const results = await ingestion.ingestUploads(
+      owner.id,
       classroom.id,
       [
         pdfFile("first.pdf"),
@@ -142,18 +163,18 @@ describe("upload ingestion", () => {
   it("warns about duplicates within a class but not across classes", async () => {
     const a = await createClass("Duplicate A");
     const b = await createClass("Duplicate B");
-    const first = await ingestion.ingestUploads(a.id, [pdfFile("same.pdf")]);
+    const first = await ingestion.ingestUploads(owner.id, a.id, [pdfFile("same.pdf")]);
     expect(first[0].status).toBe("accepted");
 
     const afterFirst = await prisma.lesson.count({ where: { classId: a.id } });
-    const duplicate = await ingestion.ingestUploads(a.id, [pdfFile("same.pdf")]);
+    const duplicate = await ingestion.ingestUploads(owner.id, a.id, [pdfFile("same.pdf")]);
     expect(duplicate[0].status).toBe("duplicate");
     expect(await prisma.lesson.count({ where: { classId: a.id } })).toBe(afterFirst);
 
-    const otherClass = await ingestion.ingestUploads(b.id, [pdfFile("same.pdf")]);
+    const otherClass = await ingestion.ingestUploads(owner.id, b.id, [pdfFile("same.pdf")]);
     expect(otherClass[0].status).toBe("accepted");
 
-    const kept = await ingestion.ingestUploads(a.id, [pdfFile("same.pdf")], { allowDuplicates: true });
+    const kept = await ingestion.ingestUploads(owner.id, a.id, [pdfFile("same.pdf")], { allowDuplicates: true });
     expect(kept[0].status).toBe("accepted");
   });
 
@@ -174,22 +195,22 @@ describe("upload ingestion", () => {
 describe("lesson control", () => {
   it("cancels a lesson, removes its generated files, and allows retry", async () => {
     const classroom = await createClass("Control class");
-    const uploaded = await ingestion.ingestUploads(classroom.id, [pdfFile("control.pdf")]);
+    const uploaded = await ingestion.ingestUploads(owner.id, classroom.id, [pdfFile("control.pdf")]);
     const lessonId = uploaded[0].lessonId!;
     const storedLesson = await prisma.lesson.findUniqueOrThrow({ where: { id: lessonId } });
     await getStorage().put(`lessons/${lessonId}/pages/1.png`, "page");
 
-    const cancelled = await control.cancelLesson(lessonId);
+    const cancelled = await control.cancelLesson(owner.id, lessonId);
     expect(cancelled.status).toBe("CANCELLED");
     expect(await getStorage().exists(`lessons/${lessonId}/pages/1.png`)).toBe(false);
     expect(await getStorage().exists(storedLesson.storageKey)).toBe(true);
 
-    const retried = await control.retryLesson(lessonId);
+    const retried = await control.retryLesson(owner.id, lessonId);
     expect(retried.status).toBe("QUEUED");
     expect(retried.jobVersion).toBe(1);
-    await control.cancelLesson(lessonId);
+    await control.cancelLesson(owner.id, lessonId);
 
-    const deleted = await control.deleteLesson(lessonId);
+    const deleted = await control.deleteLesson(owner.id, lessonId);
     expect(deleted.ok).toBe(true);
     expect(await prisma.lesson.findUnique({ where: { id: lessonId } })).toBeNull();
     expect(await getStorage().exists(storedLesson.storageKey)).toBe(false);
@@ -197,7 +218,7 @@ describe("lesson control", () => {
 
   it("moves a queued lesson through stages to a terminal state with the worker", async () => {
     const classroom = await createClass("Worker class");
-    const uploaded = await ingestion.ingestUploads(classroom.id, [pdfFile("worker.pdf")]);
+    const uploaded = await ingestion.ingestUploads(owner.id, classroom.id, [pdfFile("worker.pdf")]);
     const lessonId = uploaded[0].lessonId!;
 
     const { createPipelineWorker } = await import("@/worker/index");
@@ -220,7 +241,7 @@ describe("lesson control", () => {
 
   it("streams a terminal status over SSE", async () => {
     const classroom = await createClass("SSE class");
-    const uploaded = await ingestion.ingestUploads(classroom.id, [pdfFile("sse.pdf")]);
+    const uploaded = await ingestion.ingestUploads(owner.id, classroom.id, [pdfFile("sse.pdf")]);
     const lessonId = uploaded[0].lessonId!;
     await prisma.lesson.update({ where: { id: lessonId }, data: { status: "FAILED", failureReason: "Test failure" } });
 

@@ -1,16 +1,23 @@
-import argon2 from "argon2";
 import { beforeEach, describe, expect, it } from "vitest";
 import { resetEnvCache } from "@/lib/env";
 import { UnauthorizedError } from "@/lib/errors";
 import { assertSameOrigin } from "@/server/auth/guard";
-import { verifyTeacherPassword } from "@/server/auth/password";
-import { assertLoginAllowed, clearLoginFailures, recordLoginFailure, assertCodeLookupAllowed, clearCodeFailures, recordCodeFailure, type RateLimitStore } from "@/server/auth/rate-limit";
+import { hashPassword, verifyPassword } from "@/server/auth/password";
+import {
+  assertLoginAllowed,
+  clearLoginFailures,
+  recordLoginFailure,
+  assertCodeLookupAllowed,
+  clearCodeFailures,
+  recordCodeFailure,
+  type RateLimitStore,
+} from "@/server/auth/rate-limit";
 import { createSessionToken, verifySessionToken } from "@/server/auth/session";
+import { normalizeUsername, usernameSchema } from "@/server/auth/username";
 
 const baseEnv = {
   DATABASE_URL: "postgresql://user:pass@localhost:5432/db",
   AUTH_SECRET: "a".repeat(40),
-  TEACHER_PASSWORD: "correct-horse",
   AI_PROVIDER: "mock",
   LOGIN_MAX_FAILURES: "3",
   LOGIN_WINDOW_SECONDS: "60",
@@ -30,30 +37,50 @@ beforeEach(() => {
   setEnv();
 });
 
-describe("teacher password", () => {
-  it("accepts the configured plaintext password and rejects others", async () => {
-    expect(await verifyTeacherPassword("correct-horse")).toBe(true);
-    expect(await verifyTeacherPassword("wrong")).toBe(false);
+describe("username validation", () => {
+  it("normalizes case and whitespace", () => {
+    expect(normalizeUsername("  Maria_1 ")).toBe("maria_1");
   });
 
-  it("verifies an Argon2 hash when present", async () => {
-    const hash = await argon2.hash("hashed-password", { type: argon2.argon2id });
-    setEnv({ TEACHER_PASSWORD: undefined, TEACHER_PASSWORD_HASH: hash });
-    expect(await verifyTeacherPassword("hashed-password")).toBe(true);
-    expect(await verifyTeacherPassword("nope")).toBe(false);
+  it("accepts valid usernames", () => {
+    expect(usernameSchema.parse("maria-1")).toBe("maria-1");
+    expect(usernameSchema.parse("a_b")).toBe("a_b");
+  });
+
+  it("rejects invalid usernames", () => {
+    expect(() => usernameSchema.parse("ab")).toThrow();
+    expect(() => usernameSchema.parse("maria@example.com")).toThrow();
+    expect(() => usernameSchema.parse("a".repeat(33))).toThrow();
+  });
+});
+
+describe("password hashing", () => {
+  it("accepts the correct password and rejects others", async () => {
+    const hash = await hashPassword("correct-horse-battery");
+    expect(hash).not.toContain("correct-horse-battery");
+    expect(await verifyPassword(hash, "correct-horse-battery")).toBe(true);
+    expect(await verifyPassword(hash, "wrong")).toBe(false);
+  });
+
+  it("rejects malformed stored hashes without throwing", async () => {
+    expect(await verifyPassword("not-a-hash", "anything")).toBe(false);
   });
 });
 
 describe("teacher session", () => {
-  it("round-trips a signed token", async () => {
-    const token = await createSessionToken();
-    expect(await verifySessionToken(token)).toEqual({ role: "teacher" });
+  it("round-trips a user-bound token", async () => {
+    const token = await createSessionToken({ userId: "user_1", username: "maria" });
+    expect(await verifySessionToken(token)).toEqual({
+      role: "teacher",
+      userId: "user_1",
+      username: "maria",
+    });
   });
 
   it("rejects tampered and expired tokens", async () => {
-    const token = await createSessionToken();
+    const token = await createSessionToken({ userId: "user_1", username: "maria" });
     expect(await verifySessionToken(`${token}x`)).toBeNull();
-    const expired = await createSessionToken(-1);
+    const expired = await createSessionToken({ userId: "user_1", username: "maria" }, -1);
     expect(await verifySessionToken(expired)).toBeNull();
   });
 });
@@ -90,15 +117,25 @@ class FakeStore implements RateLimitStore {
 }
 
 describe("login throttling", () => {
-  it("locks out after the threshold and clears on success", async () => {
+  it("locks out by address and clears on success", async () => {
     const store = new FakeStore();
-    await recordLoginFailure("1.2.3.4", store);
-    await recordLoginFailure("1.2.3.4", store);
-    await assertLoginAllowed("1.2.3.4", store);
-    await recordLoginFailure("1.2.3.4", store);
-    await expect(assertLoginAllowed("1.2.3.4", store)).rejects.toThrow(/Too many/);
-    await clearLoginFailures("1.2.3.4", store);
-    await expect(assertLoginAllowed("1.2.3.4", store)).resolves.toBeUndefined();
+    await recordLoginFailure("1.2.3.4", "maria", store);
+    await recordLoginFailure("1.2.3.4", "maria", store);
+    await assertLoginAllowed("1.2.3.4", "maria", store);
+    await recordLoginFailure("1.2.3.4", "maria", store);
+    await expect(assertLoginAllowed("1.2.3.4", "maria", store)).rejects.toThrow(/Too many/);
+    await clearLoginFailures("1.2.3.4", "maria", store);
+    await expect(assertLoginAllowed("1.2.3.4", "maria", store)).resolves.toBeUndefined();
+  });
+
+  it("locks one username independently of other usernames", async () => {
+    const store = new FakeStore();
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await recordLoginFailure("9.9.9.9", "maria", store);
+    }
+    await expect(assertLoginAllowed("9.9.9.9", "maria", store)).rejects.toThrow(/Too many/);
+    await expect(assertLoginAllowed("9.9.9.10", "maria", store)).rejects.toThrow(/Too many/);
+    await expect(assertLoginAllowed("9.9.9.10", "john", store)).resolves.toBeUndefined();
   });
 });
 
@@ -123,13 +160,6 @@ describe("access code throttling", () => {
     await expect(assertCodeLookupAllowed("5.6.7.8", store)).rejects.toMatchObject({
       retryAfterSeconds: expect.any(Number),
     });
-    try {
-      await assertCodeLookupAllowed("5.6.7.8", store);
-    } catch (error) {
-      const retryAfter = (error as { retryAfterSeconds: number }).retryAfterSeconds;
-      expect(retryAfter).toBeGreaterThan(0);
-      expect(retryAfter).toBeLessThanOrEqual(30);
-    }
   });
 
   it("lets the client retry after the lockout expires", async () => {

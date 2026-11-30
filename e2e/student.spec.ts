@@ -1,19 +1,10 @@
-import { readFileSync } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { PrismaClient } from "@prisma/client";
 import { expect, test } from "@playwright/test";
 import { PDFDocument, StandardFonts } from "pdf-lib";
-
-function databaseUrl() {
-  if (process.env.DATABASE_URL) return process.env.DATABASE_URL;
-  const envFile = readFileSync(".env", "utf8");
-  const match = envFile.match(/^DATABASE_URL=(.+)$/m);
-  if (!match) throw new Error("DATABASE_URL is not configured");
-  return match[1].trim();
-}
+import { createOwnedClass, loginAsTeacher, prismaClient } from "./helpers";
 
 async function makePdf(filePath: string, title: string) {
   const document = await PDFDocument.create();
@@ -34,10 +25,7 @@ test("students can learn, play, and be assessed from a share link", async ({ pag
   const pdfPath = path.join(dir, `${suffix}-lesson.pdf`);
   await makePdf(pdfPath, `Student lesson ${suffix}`);
 
-  await page.goto("/el/login");
-  await page.getByLabel("Κωδικός πρόσβασης").fill("change-me");
-  await page.getByTestId("login-submit").click();
-  await expect(page).toHaveURL(/\/el\/admin/);
+  await loginAsTeacher(page);
 
   const className = `Student class ${suffix}`;
   await page.getByTestId("new-class-name").fill(className);
@@ -93,7 +81,7 @@ test("students can learn, play, and be assessed from a share link", async ({ pag
   await expect(page.getByTestId("pdf-fullscreen")).toBeVisible();
   await expect(page.getByTestId("pdf-open")).toHaveAttribute("href", sourceUrl);
 
-  const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl() } } });
+  const prisma = prismaClient();
   try {
     for (const [label, percentage] of [
       ["Classmate A", 40],
@@ -263,11 +251,11 @@ test("students can learn, play, and be assessed from a share link", async ({ pag
 test("requires the school above the name and remembers it", async ({ page }) => {
   test.setTimeout(120_000);
   const suffix = Date.now().toString(36);
-  const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl() } } });
+  const prisma = prismaClient();
   let classId: string;
   let lessonId: string;
   try {
-    const classroom = await prisma.class.create({ data: { name: `Entry class ${suffix}` } });
+    const classroom = await createOwnedClass(prisma, { name: `Entry class ${suffix}` });
     const lesson = await prisma.lesson.create({
       data: {
         classId: classroom.id,
@@ -289,10 +277,7 @@ test("requires the school above the name and remembers it", async ({ page }) => 
     await prisma.$disconnect();
   }
 
-  await page.goto("/el/login");
-  await page.getByLabel("Κωδικός πρόσβασης").fill("change-me");
-  await page.getByTestId("login-submit").click();
-  await expect(page).toHaveURL(/\/el\/admin/);
+  await loginAsTeacher(page);
   await page.goto(`/el/admin/lessons/${lessonId}`);
   await page.getByTestId("create-share-link").click();
   const shareUrl = await page.getByTestId("share-url").inputValue();
@@ -336,10 +321,10 @@ test("recovers a stale student session on the game tab", async ({ page }) => {
   const suffix = Date.now().toString(36);
   const token = randomBytes(32).toString("base64url");
   const tokenHash = createHash("sha256").update(token).digest("hex");
-  const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl() } } });
+  const prisma = prismaClient();
   let classId: string | null = null;
   try {
-    const classroom = await prisma.class.create({ data: { name: `Game session class ${suffix}` } });
+    const classroom = await createOwnedClass(prisma, { name: `Game session class ${suffix}` });
     classId = classroom.id;
     const lesson = await prisma.lesson.create({
       data: {
@@ -411,10 +396,10 @@ test("recovers a stale student session on the game tab", async ({ page }) => {
 
 test("copies an existing lesson share link after a reload", async ({ page }) => {
   const suffix = Date.now().toString(36);
-  const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl() } } });
+  const prisma = prismaClient();
   let lessonId: string;
   try {
-    const classroom = await prisma.class.create({ data: { name: `Copy link class ${suffix}` } });
+    const classroom = await createOwnedClass(prisma, { name: `Copy link class ${suffix}` });
     const lesson = await prisma.lesson.create({
       data: {
         classId: classroom.id,
@@ -435,10 +420,7 @@ test("copies an existing lesson share link after a reload", async ({ page }) => 
     await prisma.$disconnect();
   }
 
-  await page.goto("/el/login");
-  await page.getByLabel("Κωδικός πρόσβασης").fill("change-me");
-  await page.getByTestId("login-submit").click();
-  await expect(page).toHaveURL(/\/el\/admin/);
+  await loginAsTeacher(page);
 
   await page.goto(`/el/admin/lessons/${lessonId}`);
   await page.getByTestId("create-share-link").click();

@@ -79,6 +79,7 @@ async function validatePdf(file: File) {
 }
 
 export async function ingestUploads(
+  ownerId: string,
   classId: string,
   files: File[],
   options: IngestOptions = {},
@@ -87,7 +88,10 @@ export async function ingestUploads(
   const storage = options.storage ?? getStorage();
   const env = getEnv();
 
-  const classroom = await db.class.findUnique({ where: { id: classId }, select: { id: true } });
+  const classroom = await db.class.findFirst({
+    where: { id: classId, ownerId },
+    select: { id: true },
+  });
   if (!classroom) {
     throw new AppError("not_found", "Class not found", 404);
   }

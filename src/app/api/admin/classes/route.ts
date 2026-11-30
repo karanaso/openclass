@@ -5,8 +5,8 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
-  return withAdmin(request, async () => {
-    const classes = await listClasses();
+  return withAdmin(request, async ({ session }) => {
+    const classes = await listClasses(session.userId);
     return json({ classes });
   });
 }
@@ -14,9 +14,9 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   return withAdmin(
     request,
-    async () => {
+    async ({ session }) => {
       const body = await request.json();
-      const classroom = await createClass(body);
+      const classroom = await createClass(session.userId, body);
       return json({ class: classroom }, 201);
     },
     { mutation: true },

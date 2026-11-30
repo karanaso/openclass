@@ -48,7 +48,8 @@
     "classes": "Classes",
     "admin": "Admin",
     "results": "Results",
-    "settings": "Settings"
+    "settings": "Settings",
+    "users": "Users"
   },
   "home": {
     "badge": "AI · PDF → Cards · Game · Quiz",
@@ -72,15 +73,22 @@
     "footer": "A self-hosted platform for your classroom."
   },
   "auth": {
-    "title": "Teacher login",
-    "subtitle": "Enter the password to manage your classes.",
+    "title": "Teacher sign in or register",
+    "subtitle": "Sign in, or create an account with a new username.",
     "passwordLabel": "Password",
-    "submit": "Log in",
-    "invalid": "That password is not correct.",
+    "submit": "Continue",
+    "invalid": "That username or password is not correct.",
     "rateLimited": "Too many failed attempts. Try again later.",
     "missingConfig": "Teacher login is not configured correctly.",
     "loggedOut": "You have been logged out.",
-    "sessionExpired": "Your session expired. Please log in again."
+    "sessionExpired": "Your session expired. Please log in again.",
+    "usernameLabel": "Username",
+    "confirmPasswordLabel": "Confirm password",
+    "registrationDisabled": "Registration is currently closed. Ask the administrator for an invite.",
+    "accountDisabled": "This account has been disabled.",
+    "invalidInvite": "This invite link is not valid.",
+    "inviteNotice": "You have been invited to create an account.",
+    "registerHint": "If the username is new, the account is created automatically."
   },
   "admin": {
     "classesTitle": "My classes",
@@ -455,5 +463,43 @@
     "lessonUnavailable": "This lesson is unavailable.",
     "uploadFailed": "Upload failed.",
     "generationFailed": "Content generation failed."
+  },
+  "accountAdmin": {
+    "title": "Account administration",
+    "subtitle": "Control registration, invites, and the accounts on this deployment.",
+    "registrationTitle": "Public registration",
+    "registrationDescription": "When enabled, any new username can register without an invite.",
+    "registrationEnabled": "Enabled",
+    "registrationDisabled": "Disabled",
+    "disableRegistration": "Disable registration",
+    "enableRegistration": "Enable registration",
+    "invitesTitle": "Invites",
+    "invitesDescription": "Invites work once and bypass the registration switch.",
+    "createInvite": "Create invite",
+    "inviteCreated": "Invite link",
+    "copy": "Copy",
+    "noInvites": "No invites yet.",
+    "created": "Created",
+    "status": "Status",
+    "usedBy": "Used by",
+    "pending": "Pending",
+    "used": "Used",
+    "revoked": "Revoked",
+    "revoke": "Revoke",
+    "usersTitle": "Users",
+    "usersDescription": "Every account on this deployment.",
+    "username": "Username",
+    "active": "Active",
+    "disabled": "Disabled",
+    "disableUser": "Disable",
+    "enableUser": "Enable",
+    "deleteUser": "Delete",
+    "superAdmin": "Super admin",
+    "deleteTitle": "Delete {username}?",
+    "deleteDescription": "This permanently removes the account and all of its classes, lessons, and files.",
+    "deletePrompt": "Type the username to confirm.",
+    "cancel": "Cancel",
+    "confirmDelete": "Delete permanently",
+    "error": "Something went wrong."
   }
 }

@@ -4,7 +4,6 @@ import { parseEnv } from "@/lib/env";
 const base = {
   DATABASE_URL: "postgresql://user:pass@localhost:5432/db",
   AUTH_SECRET: "a".repeat(40),
-  TEACHER_PASSWORD: "secret",
   AI_PROVIDER: "mock",
 };
 
@@ -23,8 +22,9 @@ describe("parseEnv", () => {
     expect(() => parseEnv({ ...base, AUTH_SECRET: "short" })).toThrow(/AUTH_SECRET/);
   });
 
-  it("rejects a configuration with no teacher password", () => {
-    expect(() => parseEnv({ ...base, TEACHER_PASSWORD: undefined })).toThrow(/TEACHER_PASSWORD/);
+  it("accepts a configuration without any teacher password", () => {
+    const env = parseEnv(base);
+    expect(env.AUTH_SECRET).toHaveLength(40);
   });
 
   it("requires an OpenAI key when the OpenAI provider is selected", () => {

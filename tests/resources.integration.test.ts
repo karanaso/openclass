@@ -1,11 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { nextTestAccessCode } from "./helpers/access-code";
-import type { PrismaClient } from "@prisma/client";
+import type { PrismaClient, User } from "@prisma/client";
 import { startTestInfra, type TestInfra } from "./helpers/infra";
 import { resetEnvCache } from "@/lib/env";
 
 let infra: TestInfra;
 let prisma: PrismaClient;
+let owner: User;
+let accounts: typeof import("./helpers/accounts");
 let resourcesService: typeof import("@/server/services/resources");
 let resourceRoute: typeof import("@/app/api/admin/lessons/[lessonId]/resources/route");
 let resourceItemRoute: typeof import("@/app/api/admin/lessons/[lessonId]/resources/[resourceId]/route");
@@ -15,15 +17,15 @@ beforeAll(async () => {
   infra = await startTestInfra();
   process.env.DATABASE_URL = infra.databaseUrl;
   process.env.AUTH_SECRET = "a".repeat(40);
-  process.env.TEACHER_PASSWORD = "test";
   resetEnvCache();
 
   prisma = (await import("@/server/db")).prisma;
+  accounts = await import("./helpers/accounts");
+  owner = await accounts.createTestUser(prisma);
+  cookie = await accounts.sessionCookieFor(owner);
   resourcesService = await import("@/server/services/resources");
   resourceRoute = await import("@/app/api/admin/lessons/[lessonId]/resources/route");
   resourceItemRoute = await import("@/app/api/admin/lessons/[lessonId]/resources/[resourceId]/route");
-  const session = await import("@/server/auth/session");
-  cookie = await session.createSessionToken();
 }, 180_000);
 
 afterAll(async () => {
@@ -33,7 +35,7 @@ afterAll(async () => {
 
 function request(pathname: string, init: RequestInit = {}, options: { auth?: boolean; origin?: string | null } = {}) {
   const headers = new Headers(init.headers);
-  if (options.auth !== false) headers.set("cookie", `teacher_session=${cookie}`);
+  if (options.auth !== false) headers.set("cookie", cookie);
   const origin = options.origin === undefined ? "http://localhost:3000" : options.origin;
   if (origin) headers.set("origin", origin);
   if (init.body) headers.set("content-type", "application/json");
@@ -78,7 +80,7 @@ let sequence = 0;
 
 async function createLesson(status: "READY" | "GENERATING" = "READY") {
   sequence += 1;
-  const classroom = await prisma.class.create({ data: { name: `Resources ${sequence}-${Date.now()}` } });
+  const classroom = await accounts.createOwnedClass(prisma, owner.id, { name: `Resources ${sequence}-${Date.now()}` });
   return prisma.lesson.create({
     data: {
       classId: classroom.id,
@@ -134,7 +136,7 @@ describe("resource service and admin routes", () => {
       position: 1,
     });
 
-    const listed = await resourcesService.listLessonResources(lesson.id);
+    const listed = await resourcesService.listLessonResources(owner.id, lesson.id);
     expect(listed.map((resource) => resource.id)).toEqual([body.resource.id]);
   });
 
@@ -228,7 +230,7 @@ describe("resource service and admin routes", () => {
     expect(dismissed.status).toBe(200);
     expect((await dismissed.json()).resource.status).toBe("DISMISSED");
 
-    const listed = await resourcesService.listLessonResources(lesson.id);
+    const listed = await resourcesService.listLessonResources(owner.id, lesson.id);
     expect(listed.map((resource) => resource.id)).toEqual([first.id]);
   });
 
@@ -262,7 +264,7 @@ describe("resource service and admin routes", () => {
 
   it("returns created suggestion views including AI sources", async () => {
     const lesson = await createLesson();
-    const result = await resourcesService.createSuggestedResources(lesson.id, [
+    const result = await resourcesService.createSuggestedResources(owner.id, lesson.id, [
       {
         url: "https://example.com/ai-suggestion",
         title: "AI resource",
@@ -288,7 +290,7 @@ describe("resource service and admin routes", () => {
       { url: "https://youtu.be/dQw4w9WgXcQ", source: "QR" as const, sourcePage: 2 },
     ];
 
-    const firstRun = await resourcesService.createSuggestedResources(lesson.id, candidates);
+    const firstRun = await resourcesService.createSuggestedResources(owner.id, lesson.id, candidates);
     expect(firstRun.created).toBe(2);
 
     const rows = await prisma.lessonResource.findMany({ where: { lessonId: lesson.id }, orderBy: { position: "asc" } });
@@ -296,9 +298,9 @@ describe("resource service and admin routes", () => {
     expect(rows[0].status).toBe("SUGGESTED");
     expect(rows[1].kind).toBe("YOUTUBE");
 
-    await resourcesService.updateResource(lesson.id, rows[0].id, { status: "APPROVED" });
+    await resourcesService.updateResource(owner.id, lesson.id, rows[0].id, { status: "APPROVED" });
 
-    const secondRun = await resourcesService.createSuggestedResources(lesson.id, candidates);
+    const secondRun = await resourcesService.createSuggestedResources(owner.id, lesson.id, candidates);
     expect(secondRun.created).toBe(0);
 
     const after = await prisma.lessonResource.findMany({ where: { lessonId: lesson.id } });
@@ -308,13 +310,13 @@ describe("resource service and admin routes", () => {
 
   it("does not recreate a dismissed URL", async () => {
     const lesson = await createLesson();
-    await resourcesService.createSuggestedResources(lesson.id, [
+    await resourcesService.createSuggestedResources(owner.id, lesson.id, [
       { url: "https://example.com/dismissed", source: "TEXT", sourcePage: 1 },
     ]);
     const [row] = await prisma.lessonResource.findMany({ where: { lessonId: lesson.id } });
-    await resourcesService.updateResource(lesson.id, row.id, { status: "DISMISSED" });
+    await resourcesService.updateResource(owner.id, lesson.id, row.id, { status: "DISMISSED" });
 
-    const result = await resourcesService.createSuggestedResources(lesson.id, [
+    const result = await resourcesService.createSuggestedResources(owner.id, lesson.id, [
       { url: "https://example.com/dismissed", source: "TEXT", sourcePage: 1 },
     ]);
     expect(result.created).toBe(0);

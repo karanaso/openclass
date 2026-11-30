@@ -7,8 +7,14 @@ import { getTeacherSession } from "@/server/auth/session";
 
 export const dynamic = "force-dynamic";
 
-export default async function LoginPage({ params }: { params: Promise<{ locale: string }> }) {
-  const [{ locale }, t] = await Promise.all([params, getTranslations("auth")]);
+export default async function LoginPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ locale: string }>;
+  searchParams: Promise<{ invite?: string }>;
+}) {
+  const [{ locale }, query, t] = await Promise.all([params, searchParams, getTranslations("auth")]);
   if (await getTeacherSession()) {
     redirect(`/${locale}/admin`);
   }
@@ -23,7 +29,7 @@ export default async function LoginPage({ params }: { params: Promise<{ locale: 
             <CardDescription>{t("subtitle")}</CardDescription>
           </CardHeader>
           <CardContent>
-            <LoginForm />
+            <LoginForm inviteToken={query.invite} />
           </CardContent>
         </Card>
       </main>

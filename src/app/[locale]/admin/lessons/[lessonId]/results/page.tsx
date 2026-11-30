@@ -6,6 +6,7 @@ import { Link } from "@/i18n/navigation";
 import { formatDate, formatDuration, formatPercent } from "@/lib/format";
 import type { Locale } from "@/lib/locale";
 import { getLessonResults } from "@/server/services/results";
+import { requireTeacher } from "@/server/auth/guard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -21,10 +22,11 @@ export default async function LessonResultsPage({
   setRequestLocale(locale);
   const t = await getTranslations("results");
   const admin = await getTranslations("admin");
+  const session = await requireTeacher();
 
   let results;
   try {
-    results = await getLessonResults(lessonId);
+    results = await getLessonResults(session.userId, lessonId);
   } catch {
     notFound();
   }

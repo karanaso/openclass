@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { nextTestAccessCode } from "./helpers/access-code";
-import type { PrismaClient } from "@prisma/client";
+import type { PrismaClient, User } from "@prisma/client";
 import { PDFDocument } from "pdf-lib";
 import { startTestInfra, type TestInfra } from "./helpers/infra";
 import { resetEnvCache } from "@/lib/env";
@@ -11,6 +11,8 @@ import { resetStorage, getStorage } from "@/server/storage";
 
 let infra: TestInfra;
 let prisma: PrismaClient;
+let owner: User;
+let accounts: typeof import("./helpers/accounts");
 let storageRoot: string;
 let orchestrator: typeof import("@/server/generation/orchestrator");
 let mockModule: typeof import("@/server/generation/mock-provider");
@@ -24,7 +26,6 @@ beforeAll(async () => {
   process.env.DATABASE_URL = infra.databaseUrl;
   process.env.REDIS_URL = infra.redisUrl;
   process.env.AUTH_SECRET = "a".repeat(40);
-  process.env.TEACHER_PASSWORD = "test";
   process.env.AI_PROVIDER = "mock";
   process.env.STORAGE_ROOT = storageRoot;
   process.env.CARD_MIN = "2";
@@ -42,6 +43,8 @@ beforeAll(async () => {
   queueModule = await import("@/server/queue");
   await queueModule.closeLessonQueue();
   prisma = (await import("@/server/db")).prisma;
+  accounts = await import("./helpers/accounts");
+  owner = await accounts.createTestUser(prisma);
   orchestrator = await import("@/server/generation/orchestrator");
   mockModule = await import("@/server/generation/mock-provider");
   usageService = await import("@/server/services/usage");
@@ -58,7 +61,9 @@ afterAll(async () => {
 });
 
 async function createLessonWithPages() {
-  const classroom = await prisma.class.create({ data: { name: `Generation ${Date.now()}-${Math.random()}` } });
+  const classroom = await accounts.createOwnedClass(prisma, owner.id, {
+    name: `Generation ${Date.now()}-${Math.random()}`,
+  });
   const lesson = await prisma.lesson.create({
     data: {
       classId: classroom.id,
@@ -122,9 +127,9 @@ describe("generation orchestration", () => {
     expect(job.inputTokens).toBeGreaterThan(0);
     expect(job.estimatedCostUsd).toBeGreaterThan(0);
 
-    const lessonUsage = await usageService.getLessonUsage(lesson.id);
+    const lessonUsage = await usageService.getLessonUsage(owner.id, lesson.id);
     expect(lessonUsage.tokens).toBe(job.inputTokens + job.outputTokens);
-    const classUsage = await usageService.getClassUsage(classroom.id);
+    const classUsage = await usageService.getClassUsage(owner.id, classroom.id);
     expect(classUsage.tokens).toBe(lessonUsage.tokens);
     expect(classUsage.estimatedCostUsd).toBeCloseTo(job.estimatedCostUsd, 8);
   });
@@ -349,7 +354,7 @@ describe("generation orchestration", () => {
   });
 
   it("fails extraction for an image-only PDF with the unsupported message", async () => {
-    const classroom = await prisma.class.create({ data: { name: "Image only" } });
+    const classroom = await accounts.createOwnedClass(prisma, owner.id, { name: "Image only" });
     const document = await PDFDocument.create();
     document.addPage([600, 400]);
     const bytes = new Uint8Array(await document.save());

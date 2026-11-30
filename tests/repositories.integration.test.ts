@@ -5,8 +5,11 @@ import { setLessonStatus } from "@/server/repositories/lesson-status";
 import { publishArtifacts } from "@/server/repositories/publication";
 import { createAttempt } from "@/server/repositories/attempts";
 import type { GeneratedArtifacts } from "@/server/generation/types";
+import type { User } from "@prisma/client";
 
 let infra: TestInfra;
+let owner: User;
+let accounts: typeof import("./helpers/accounts");
 
 const artifacts: GeneratedArtifacts = {
   cards: [
@@ -50,6 +53,8 @@ const artifacts: GeneratedArtifacts = {
 
 beforeAll(async () => {
   infra = await startTestInfra();
+  accounts = await import("./helpers/accounts");
+  owner = await accounts.createTestUser(infra.prisma);
 }, 120_000);
 
 afterAll(async () => {
@@ -57,7 +62,7 @@ afterAll(async () => {
 });
 
 async function createLesson() {
-  const classroom = await infra.prisma.class.create({ data: { name: `Class ${Date.now()}` } });
+  const classroom = await accounts.createOwnedClass(infra.prisma, owner.id, { name: `Class ${Date.now()}` });
   return infra.prisma.lesson.create({
     data: {
       classId: classroom.id,

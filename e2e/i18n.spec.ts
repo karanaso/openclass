@@ -9,7 +9,7 @@ test.describe("locale handling", () => {
     await page.goto("/el/login?from=test");
     await page.getByRole("combobox", { name: "Γλώσσα" }).selectOption("en");
     await expect(page).toHaveURL(/\/en\/login\?from=test/);
-    await expect(page.getByRole("heading", { name: "Teacher login" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Teacher sign in or register" })).toBeVisible();
   });
 });
 

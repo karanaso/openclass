@@ -3,6 +3,7 @@ import { getTranslations, setRequestLocale } from "next-intl/server";
 import { notFound } from "next/navigation";
 import { Link } from "@/i18n/navigation";
 import { getClassResults } from "@/server/services/results";
+import { requireTeacher } from "@/server/auth/guard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -18,10 +19,11 @@ export default async function ClassResultsPage({
   setRequestLocale(locale);
   const t = await getTranslations("results");
   const admin = await getTranslations("admin");
+  const session = await requireTeacher();
 
   let results;
   try {
-    results = await getClassResults(classId);
+    results = await getClassResults(session.userId, classId);
   } catch {
     notFound();
   }

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { PDFDocument, StandardFonts } from "pdf-lib";
+import { loginAsTeacher } from "./helpers";
 
 async function expectStickyHeader(page: Page) {
   const header = page.locator("header").first();
@@ -53,13 +54,6 @@ async function expectStickyHeader(page: Page) {
   expect(Math.abs(afterScroll.top)).toBeLessThanOrEqual(1);
 }
 
-async function login(page: Page) {
-  await page.goto("/el/login");
-  await page.getByLabel("Κωδικός πρόσβασης").fill("change-me");
-  await page.getByTestId("login-submit").click();
-  await expect(page).toHaveURL(/\/el\/admin/);
-}
-
 async function makePdf() {
   const document = await PDFDocument.create();
   const font = await document.embedFont(StandardFonts.Helvetica);
@@ -83,14 +77,14 @@ test.describe("sticky top navigation", () => {
   });
 
   test("admin pages", async ({ page }) => {
-    await login(page);
+    await loginAsTeacher(page);
     await expectStickyHeader(page);
   });
 
   test("student share landing and lesson pages", async ({ page }) => {
     test.setTimeout(120_000);
     const suffix = Date.now().toString(36);
-    await login(page);
+    await loginAsTeacher(page);
 
     const classes = await page.request.get("/api/admin/classes");
     expect(classes.status()).toBe(200);

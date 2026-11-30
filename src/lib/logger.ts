@@ -2,8 +2,6 @@ import pino from "pino";
 
 const redactPaths = [
   "OPENAI_API_KEY",
-  "TEACHER_PASSWORD",
-  "TEACHER_PASSWORD_HASH",
   "AUTH_SECRET",
   "password",
   "token",

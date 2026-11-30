@@ -1,14 +1,12 @@
 import { expect, test } from "@playwright/test";
+import { loginAsTeacher } from "./helpers";
 
 test("teacher can create, rename, reorder, and delete classes", async ({ page }) => {
   const suffix = Date.now().toString(36);
   const nameA = `Class A ${suffix}`;
   const nameB = `Class B ${suffix}`;
 
-  await page.goto("/el/login");
-  await page.getByLabel("Κωδικός πρόσβασης").fill("change-me");
-  await page.getByTestId("login-submit").click();
-  await expect(page).toHaveURL(/\/el\/admin/);
+  await loginAsTeacher(page);
 
   const classesResponse = await page.request.get("/api/admin/classes");
   const classesBody = (await classesResponse.json()) as { classes: Array<{ id: string; name: string }> };

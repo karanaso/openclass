@@ -1,12 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { nextTestAccessCode } from "./helpers/access-code";
-import type { PrismaClient } from "@prisma/client";
+import type { PrismaClient, User } from "@prisma/client";
 import { startTestInfra, type TestInfra } from "./helpers/infra";
 import { resetEnvCache } from "@/lib/env";
 import { rubricUpdateSchema } from "@/lib/rubric";
 
 let infra: TestInfra;
 let prisma: PrismaClient;
+let owner: User;
+let accounts: typeof import("./helpers/accounts");
 let rubricService: typeof import("@/server/services/rubric");
 let rubricRoute: typeof import("@/app/api/admin/lessons/[lessonId]/rubric/route");
 let cookie: string;
@@ -15,14 +17,14 @@ beforeAll(async () => {
   infra = await startTestInfra();
   process.env.DATABASE_URL = infra.databaseUrl;
   process.env.AUTH_SECRET = "a".repeat(40);
-  process.env.TEACHER_PASSWORD = "test";
   resetEnvCache();
 
   prisma = (await import("@/server/db")).prisma;
+  accounts = await import("./helpers/accounts");
+  owner = await accounts.createTestUser(prisma);
+  cookie = await accounts.sessionCookieFor(owner);
   rubricService = await import("@/server/services/rubric");
   rubricRoute = await import("@/app/api/admin/lessons/[lessonId]/rubric/route");
-  const session = await import("@/server/auth/session");
-  cookie = await session.createSessionToken();
 }, 180_000);
 
 afterAll(async () => {
@@ -32,7 +34,7 @@ afterAll(async () => {
 
 function request(pathname: string, init: RequestInit = {}, options: { auth?: boolean; origin?: string | null } = {}) {
   const headers = new Headers(init.headers);
-  if (options.auth !== false) headers.set("cookie", `teacher_session=${cookie}`);
+  if (options.auth !== false) headers.set("cookie", cookie);
   const origin = options.origin === undefined ? "http://localhost:3000" : options.origin;
   if (origin) headers.set("origin", origin);
   if (init.body) headers.set("content-type", "application/json");
@@ -68,7 +70,7 @@ function rubric() {
 let sequence = 0;
 async function createLesson() {
   sequence += 1;
-  const classroom = await prisma.class.create({ data: { name: `Rubric ${sequence}-${Date.now()}` } });
+  const classroom = await accounts.createOwnedClass(prisma, owner.id, { name: `Rubric ${sequence}-${Date.now()}` });
   return prisma.lesson.create({
     data: {
       classId: classroom.id,
@@ -91,23 +93,23 @@ describe("lesson rubric service and route", () => {
     const input = rubric();
     input.criteria[0].title.el = "  Κριτήριο 1  ";
 
-    const saved = await rubricService.updateLessonRubric(lesson.id, input);
+    const saved = await rubricService.updateLessonRubric(owner.id, lesson.id, input);
     expect(saved?.criteria[0].title.el).toBe("Κριτήριο 1");
-    await expect(rubricService.getLessonRubric(lesson.id)).resolves.toEqual(saved);
+    await expect(rubricService.getLessonRubric(owner.id, lesson.id)).resolves.toEqual(saved);
 
     const stored = await prisma.lesson.findUniqueOrThrow({ where: { id: lesson.id } });
     expect(stored.rubricEdited).toBe(true);
 
-    const cleared = await rubricService.updateLessonRubric(lesson.id, { criteria: [], levels: [] });
+    const cleared = await rubricService.updateLessonRubric(owner.id, lesson.id, { criteria: [], levels: [] });
     expect(cleared).toBeNull();
-    await expect(rubricService.getLessonRubric(lesson.id)).resolves.toBeNull();
+    await expect(rubricService.getLessonRubric(owner.id, lesson.id)).resolves.toBeNull();
     const clearedStored = await prisma.lesson.findUniqueOrThrow({ where: { id: lesson.id } });
     expect(clearedStored.rubric).toBeNull();
   });
 
   it("rejects invalid edits without changing stored values", async () => {
     const lesson = await createLesson();
-    await rubricService.updateLessonRubric(lesson.id, rubric());
+    await rubricService.updateLessonRubric(owner.id, lesson.id, rubric());
 
     const invalidBodies = [
       { criteria: [], levels: rubric().levels },

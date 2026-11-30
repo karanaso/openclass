@@ -7,13 +7,15 @@ import {
   rubricUpdateSchema,
   type LessonRubric,
 } from "@/lib/rubric";
+import { requireOwnedLesson } from "@/server/repositories/ownership";
 
 export async function getLessonRubric(
+  ownerId: string,
   lessonId: string,
   db: PrismaClient = defaultPrisma,
 ): Promise<LessonRubric | null> {
-  const lesson = await db.lesson.findUnique({
-    where: { id: lessonId },
+  const lesson = await db.lesson.findFirst({
+    where: { id: lessonId, class: { ownerId } },
     select: { rubric: true },
   });
   if (!lesson) throw new NotFoundError("Lesson not found");
@@ -21,13 +23,13 @@ export async function getLessonRubric(
 }
 
 export async function updateLessonRubric(
+  ownerId: string,
   lessonId: string,
   input: unknown,
   db: PrismaClient = defaultPrisma,
 ): Promise<LessonRubric | null> {
   const parsed = rubricUpdateSchema.parse(input);
-  const lesson = await db.lesson.findUnique({ where: { id: lessonId }, select: { id: true } });
-  if (!lesson) throw new NotFoundError("Lesson not found");
+  const lesson = await requireOwnedLesson(ownerId, lessonId, db);
 
   const empty = parsed.criteria.length === 0 && parsed.levels.length === 0;
   const rubric = empty ? null : normalizeGeneratedRubric(parsed);
@@ -36,7 +38,7 @@ export async function updateLessonRubric(
   }
 
   await db.lesson.update({
-    where: { id: lessonId },
+    where: { id: lesson.id },
     data: { rubric: rubric ?? Prisma.DbNull, rubricEdited: true },
   });
   return rubric;

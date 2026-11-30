@@ -13,11 +13,13 @@ type LessonDb = Pick<PrismaClient, "lesson">;
 
 function fakeDb(overrides: {
   findUnique?: ReturnType<typeof vi.fn>;
+  findFirst?: ReturnType<typeof vi.fn>;
   update?: ReturnType<typeof vi.fn>;
 } = {}): LessonDb {
   return {
     lesson: {
       findUnique: overrides.findUnique ?? vi.fn(),
+      findFirst: overrides.findFirst ?? vi.fn(),
       update: overrides.update ?? vi.fn(),
     },
   } as unknown as LessonDb;
@@ -95,13 +97,17 @@ describe("assignAccessCode", () => {
 
 describe("regenerateAccessCode", () => {
   it("replaces the current code with a different unused value", async () => {
-    const findUnique = vi.fn().mockResolvedValue({ id: "lesson-1", accessCode: "111111111" });
+    const findFirst = vi.fn().mockResolvedValue({ id: "lesson-1", accessCode: "111111111" });
     const update = vi.fn().mockResolvedValue({ accessCode: "222222222" });
-    const db = fakeDb({ findUnique, update });
+    const db = fakeDb({ findFirst, update });
 
     await expect(
-      regenerateAccessCode("lesson-1", db, sequence(["111111111", "222222222"])),
+      regenerateAccessCode("owner-1", "lesson-1", db, sequence(["111111111", "222222222"])),
     ).resolves.toBe("222222222");
+    expect(findFirst).toHaveBeenCalledWith({
+      where: { id: "lesson-1", class: { ownerId: "owner-1" } },
+      select: { id: true, accessCode: true },
+    });
     expect(update).toHaveBeenCalledWith({
       where: { id: "lesson-1" },
       data: { accessCode: "222222222" },
@@ -110,31 +116,33 @@ describe("regenerateAccessCode", () => {
   });
 
   it("retries when another lesson wins the unique constraint", async () => {
-    const findUnique = vi.fn().mockResolvedValue({ id: "lesson-1", accessCode: "111111111" });
+    const findFirst = vi.fn().mockResolvedValue({ id: "lesson-1", accessCode: "111111111" });
     const update = vi
       .fn()
       .mockRejectedValueOnce({ code: "P2002", meta: { target: ["accessCode"] } })
       .mockResolvedValueOnce({ accessCode: "333333333" });
-    const db = fakeDb({ findUnique, update });
+    const db = fakeDb({ findFirst, update });
 
     await expect(
-      regenerateAccessCode("lesson-1", db, sequence(["222222222", "333333333"])),
+      regenerateAccessCode("owner-1", "lesson-1", db, sequence(["222222222", "333333333"])),
     ).resolves.toBe("333333333");
   });
 
   it("reports a missing lesson", async () => {
-    const db = fakeDb({ findUnique: vi.fn().mockResolvedValue(null) });
+    const db = fakeDb({ findFirst: vi.fn().mockResolvedValue(null) });
 
-    await expect(regenerateAccessCode("missing", db, sequence(["222222222"]))).rejects.toBeInstanceOf(AppError);
+    await expect(
+      regenerateAccessCode("owner-1", "missing", db, sequence(["222222222"])),
+    ).rejects.toBeInstanceOf(AppError);
   });
 
   it("rethrows unrelated update errors", async () => {
-    const findUnique = vi.fn().mockResolvedValue({ id: "lesson-1", accessCode: "111111111" });
+    const findFirst = vi.fn().mockResolvedValue({ id: "lesson-1", accessCode: "111111111" });
     const update = vi.fn().mockRejectedValue(new Error("database down"));
-    const db = fakeDb({ findUnique, update });
+    const db = fakeDb({ findFirst, update });
 
     await expect(
-      regenerateAccessCode("lesson-1", db, sequence(["222222222"])),
+      regenerateAccessCode("owner-1", "lesson-1", db, sequence(["222222222"])),
     ).rejects.toThrow("database down");
   });
 });

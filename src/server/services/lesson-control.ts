@@ -2,9 +2,10 @@ import type { PrismaClient } from "@prisma/client";
 import { prisma as defaultPrisma } from "@/server/db";
 import { enqueueStage, removeJobsForLesson } from "@/server/queue";
 import { getStorage, type LocalStorage } from "@/server/storage";
-import { AppError } from "@/lib/errors";
+import { requireOwnedLesson } from "@/server/repositories/ownership";
 
 export async function retryLesson(
+  ownerId: string,
   lessonId: string,
   db: PrismaClient = defaultPrisma,
   queue: { enqueue: typeof enqueueStage; remove: typeof removeJobsForLesson } = {
@@ -12,8 +13,7 @@ export async function retryLesson(
     remove: removeJobsForLesson,
   },
 ) {
-  const lesson = await db.lesson.findUnique({ where: { id: lessonId } });
-  if (!lesson) throw new AppError("not_found", "Lesson not found", 404);
+  const lesson = await requireOwnedLesson(ownerId, lessonId, db);
 
   const version = lesson.jobVersion + 1;
   const updated = await db.lesson.update({
@@ -25,12 +25,13 @@ export async function retryLesson(
 }
 
 export async function cancelLesson(
+  ownerId: string,
   lessonId: string,
   db: PrismaClient = defaultPrisma,
   storage: LocalStorage = getStorage(),
 ) {
-  const lesson = await db.lesson.findUnique({ where: { id: lessonId } });
-  if (!lesson) throw new AppError("not_found", "Lesson not found", 404);
+  await requireOwnedLesson(ownerId, lessonId, db);
+  const lesson = await db.lesson.findUniqueOrThrow({ where: { id: lessonId } });
 
   await removeJobsForLesson(lessonId, lesson.jobVersion);
   const updated = await db.lesson.update({
@@ -49,12 +50,12 @@ export async function cancelLesson(
 }
 
 export async function deleteLesson(
+  ownerId: string,
   lessonId: string,
   db: PrismaClient = defaultPrisma,
   storage: LocalStorage = getStorage(),
 ) {
-  const lesson = await db.lesson.findUnique({ where: { id: lessonId } });
-  if (!lesson) throw new AppError("not_found", "Lesson not found", 404);
+  await requireOwnedLesson(ownerId, lessonId, db);
   await db.lesson.delete({ where: { id: lessonId } });
   await storage.deletePrefix(`lessons/${lessonId}`);
   return { ok: true };

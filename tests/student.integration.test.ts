@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { nextTestAccessCode } from "./helpers/access-code";
 import { SignJWT } from "jose";
-import type { PrismaClient } from "@prisma/client";
+import type { PrismaClient, User } from "@prisma/client";
 import { startTestInfra, type TestInfra } from "./helpers/infra";
 import { resetEnvCache } from "@/lib/env";
 import { getStorage, resetStorage } from "@/server/storage";
@@ -12,6 +12,8 @@ import { getStorage, resetStorage } from "@/server/storage";
 let infra: TestInfra;
 let prisma: PrismaClient;
 let storageRoot: string;
+let owner: User;
+let accounts: typeof import("./helpers/accounts");
 let share: typeof import("@/server/services/share-links");
 let studentAccess: typeof import("@/server/services/student-access");
 let studentGuard: typeof import("@/server/student/guard");
@@ -32,7 +34,6 @@ beforeAll(async () => {
   process.env.DATABASE_URL = infra.databaseUrl;
   process.env.REDIS_URL = infra.redisUrl;
   process.env.AUTH_SECRET = "a".repeat(40);
-  process.env.TEACHER_PASSWORD = "test";
   process.env.AI_PROVIDER = "mock";
   process.env.STORAGE_ROOT = storageRoot;
   resetEnvCache();
@@ -43,6 +44,8 @@ beforeAll(async () => {
   queueModule = await import("@/server/queue");
   await queueModule.closeLessonQueue();
   prisma = (await import("@/server/db")).prisma;
+  accounts = await import("./helpers/accounts");
+  owner = await accounts.createTestUser(prisma);
   share = await import("@/server/services/share-links");
   studentAccess = await import("@/server/services/student-access");
   studentGuard = await import("@/server/student/guard");
@@ -68,7 +71,9 @@ afterAll(async () => {
 
 async function createLessonFixture(options: { includeEnglish?: boolean } = {}) {
   const includeEnglish = options.includeEnglish ?? true;
-  const classroom = await prisma.class.create({ data: { name: `Student ${Math.random()}` } });
+  const classroom = await accounts.createOwnedClass(prisma, owner.id, {
+    name: `Student ${Math.random()}`,
+  });
   const lesson = await prisma.lesson.create({
     data: {
       classId: classroom.id,
@@ -179,7 +184,7 @@ describe("lesson source document", () => {
 describe("share links", () => {
   it("creates hashed tokens that resolve by raw token", async () => {
     const { lesson } = await createLessonFixture();
-    const created = await share.createShareLink({ lessonId: lesson.id });
+    const created = await share.createShareLink(owner.id, { lessonId: lesson.id });
     expect(created.token).toHaveLength(43);
     const stored = await prisma.shareLink.findUniqueOrThrow({ where: { id: created.link.id } });
     expect(stored.tokenHash).not.toBe(created.token);
@@ -190,27 +195,42 @@ describe("share links", () => {
 
   it("lists share links with their token for admin copying", async () => {
     const { lesson } = await createLessonFixture();
-    const created = await share.createShareLink({ lessonId: lesson.id });
-    const listed = await share.listShareLinks({ lessonId: lesson.id });
+    const created = await share.createShareLink(owner.id, { lessonId: lesson.id });
+    const listed = await share.listShareLinks(owner.id, { lessonId: lesson.id });
     expect(listed.find((link) => link.id === created.link.id)?.token).toBe(created.token);
   });
 
   it("denies revoked and expired links", async () => {
     const { lesson } = await createLessonFixture();
-    const created = await share.createShareLink({ lessonId: lesson.id });
-    await share.revokeShareLink(created.link.id);
+    const created = await share.createShareLink(owner.id, { lessonId: lesson.id });
+    await share.revokeShareLink(owner.id, created.link.id);
     await expect(share.resolveShareToken(created.token)).rejects.toMatchObject({ code: "invalid_token" });
 
-    const expired = await share.createShareLink({
+    const expired = await share.createShareLink(owner.id, {
       lessonId: lesson.id,
       expiresAt: new Date(Date.now() - 60_000).toISOString(),
     });
     await expect(share.resolveShareToken(expired.token)).rejects.toMatchObject({ code: "expired_token" });
   });
 
+  it("rejects share links for another owner's class or lesson", async () => {
+    const otherOwner = await accounts.createTestUser(prisma);
+    const { classroom, lesson } = await createLessonFixture();
+
+    await expect(
+      share.createShareLink(otherOwner.id, { lessonId: lesson.id }),
+    ).rejects.toMatchObject({ code: "not_found" });
+    await expect(
+      share.createShareLink(otherOwner.id, { classId: classroom.id }),
+    ).rejects.toMatchObject({ code: "not_found" });
+    await expect(
+      share.listShareLinks(otherOwner.id, { lessonId: lesson.id }),
+    ).rejects.toMatchObject({ code: "not_found" });
+  });
+
   it("scopes class links to the class's ready lessons", async () => {
     const { classroom, lesson } = await createLessonFixture();
-    const created = await share.createShareLink({ classId: classroom.id });
+    const created = await share.createShareLink(owner.id, { classId: classroom.id });
     const resolved = await share.resolveShareToken(created.token);
     expect(resolved.class?.lessons.map((item) => item.id)).toContain(lesson.id);
   });
@@ -392,7 +412,7 @@ describe("student session", () => {
 describe("student session route", () => {
   it("requires a valid school and stores it in the session", async () => {
     const { lesson } = await createLessonFixture();
-    const link = await share.createShareLink({ lessonId: lesson.id });
+    const link = await share.createShareLink(owner.id, { lessonId: lesson.id });
     const post = (body: unknown) =>
       sessionRoute.POST(
         new Request(`http://localhost:3000/api/s/${link.token}/session`, {
@@ -866,7 +886,7 @@ describe("millionaire game start errors", () => {
 
   it("requires a matching student session on the start route", async () => {
     const { lesson } = await createLessonFixture();
-    const link = await share.createShareLink({ lessonId: lesson.id });
+    const link = await share.createShareLink(owner.id, { lessonId: lesson.id });
 
     const response = await gameStartRoute.POST(
       new Request(`http://localhost:3000/api/s/${link.token}/lessons/${lesson.id}/game/start`, {

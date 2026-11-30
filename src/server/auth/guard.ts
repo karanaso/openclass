@@ -1,4 +1,4 @@
-import { UnauthorizedError } from "@/lib/errors";
+import { ForbiddenError, UnauthorizedError } from "@/lib/errors";
 import { getTeacherSession, getTeacherSessionFromRequest, type TeacherSession } from "./session";
 import { clientIpFromHeaders } from "./rate-limit";
 
@@ -13,6 +13,14 @@ export async function requireTeacher(request?: Request): Promise<TeacherSession>
   }
   if (!session) {
     throw new UnauthorizedError();
+  }
+  return session;
+}
+
+export async function requireSuperAdmin(request?: Request): Promise<TeacherSession> {
+  const session = await requireTeacher(request);
+  if (!session.isSuperAdmin) {
+    throw new ForbiddenError("Super admin access required");
   }
   return session;
 }

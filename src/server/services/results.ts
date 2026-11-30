@@ -1,6 +1,7 @@
 import type { AttemptMode, PrismaClient } from "@prisma/client";
 import { prisma as defaultPrisma } from "@/server/db";
 import { AppError } from "@/lib/errors";
+import { requireOwnedAttempt } from "@/server/repositories/ownership";
 
 export type AttemptRow = {
   id: string;
@@ -61,9 +62,13 @@ function median(values: number[]): number | null {
   return sorted.length % 2 === 0 ? Math.round((sorted[middle - 1] + sorted[middle]) / 2) : sorted[middle];
 }
 
-export async function getLessonResults(lessonId: string, db: PrismaClient = defaultPrisma): Promise<LessonResults> {
-  const lesson = await db.lesson.findUnique({
-    where: { id: lessonId },
+export async function getLessonResults(
+  ownerId: string,
+  lessonId: string,
+  db: PrismaClient = defaultPrisma,
+): Promise<LessonResults> {
+  const lesson = await db.lesson.findFirst({
+    where: { id: lessonId, class: { ownerId } },
     select: {
       id: true,
       title: true,
@@ -218,9 +223,13 @@ export type ClassResults = {
   stats: { attempts: number; students: number; average: number | null };
 };
 
-export async function getClassResults(classId: string, db: PrismaClient = defaultPrisma): Promise<ClassResults> {
-  const classroom = await db.class.findUnique({
-    where: { id: classId },
+export async function getClassResults(
+  ownerId: string,
+  classId: string,
+  db: PrismaClient = defaultPrisma,
+): Promise<ClassResults> {
+  const classroom = await db.class.findFirst({
+    where: { id: classId, ownerId },
     include: {
       lessons: {
         orderBy: { createdAt: "desc" },
@@ -285,10 +294,13 @@ export async function getClassResults(classId: string, db: PrismaClient = defaul
   };
 }
 
-export async function deleteAttempt(attemptId: string, db: PrismaClient = defaultPrisma) {
-  const attempt = await db.attempt.findUnique({ where: { id: attemptId } });
-  if (!attempt) throw new AppError("not_found", "Attempt not found", 404);
-  await db.attempt.delete({ where: { id: attemptId } });
+export async function deleteAttempt(
+  ownerId: string,
+  attemptId: string,
+  db: PrismaClient = defaultPrisma,
+) {
+  const attempt = await requireOwnedAttempt(ownerId, attemptId, db);
+  await db.attempt.delete({ where: { id: attempt.id } });
   return { ok: true };
 }
 
@@ -315,8 +327,12 @@ function toCsv(rows: Array<Record<string, unknown>>, columns: string[]): string 
   return [columns.join(","), ...rows.map((row) => columns.map((column) => csvCell(row[column])).join(","))].join("\r\n");
 }
 
-export async function exportLessonCsv(lessonId: string, db: PrismaClient = defaultPrisma): Promise<string> {
-  const results = await getLessonResults(lessonId, db);
+export async function exportLessonCsv(
+  ownerId: string,
+  lessonId: string,
+  db: PrismaClient = defaultPrisma,
+): Promise<string> {
+  const results = await getLessonResults(ownerId, lessonId, db);
   return toCsv(
     results.attempts.map((attempt) => ({
       lesson: results.lesson.title,
@@ -334,9 +350,13 @@ export async function exportLessonCsv(lessonId: string, db: PrismaClient = defau
   );
 }
 
-export async function exportClassCsv(classId: string, db: PrismaClient = defaultPrisma): Promise<string> {
-  const classroom = await db.class.findUnique({
-    where: { id: classId },
+export async function exportClassCsv(
+  ownerId: string,
+  classId: string,
+  db: PrismaClient = defaultPrisma,
+): Promise<string> {
+  const classroom = await db.class.findFirst({
+    where: { id: classId, ownerId },
     include: {
       lessons: {
         include: {

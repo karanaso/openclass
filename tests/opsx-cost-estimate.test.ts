@@ -92,7 +92,7 @@ describe("opsx-cost estimate", () => {
     const change = join(root, "change");
     writeTasks(change, 7);
 
-    const output = run(["estimate", ticket, "--change", change]);
+    const output = run(["estimate", ticket, "--change", change], { cwd: root });
 
     expect(output).toContain("estimate $0.35");
     expect(output).toContain("default baseline ($0.05/task); 0 historical apply samples");

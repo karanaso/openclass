@@ -10,9 +10,9 @@ export async function PATCH(
 ) {
   return withAdmin(
     request,
-    async () => {
+    async ({ session }) => {
       const { lessonId, resourceId } = await context.params;
-      const resource = await updateResource(lessonId, resourceId, await request.json());
+      const resource = await updateResource(session.userId, lessonId, resourceId, await request.json());
       return json({ resource });
     },
     { mutation: true },
@@ -25,9 +25,9 @@ export async function DELETE(
 ) {
   return withAdmin(
     request,
-    async () => {
+    async ({ session }) => {
       const { lessonId, resourceId } = await context.params;
-      await deleteResource(lessonId, resourceId);
+      await deleteResource(session.userId, lessonId, resourceId);
       return json({ ok: true });
     },
     { mutation: true },

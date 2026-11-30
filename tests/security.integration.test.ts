@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { nextTestAccessCode } from "./helpers/access-code";
-import type { PrismaClient } from "@prisma/client";
+import type { PrismaClient, User } from "@prisma/client";
 import { startTestInfra, type TestInfra } from "./helpers/infra";
 import { makeTestPdf } from "./helpers/pdf";
 import { resetEnvCache } from "@/lib/env";
@@ -13,9 +13,10 @@ let infra: TestInfra;
 let prisma: PrismaClient;
 let storageRoot: string;
 let cookie: string;
+let owner: User;
+let accounts: typeof import("./helpers/accounts");
 let shareService: typeof import("@/server/services/share-links");
 let studentAuth: typeof import("@/server/auth/student");
-let teacherAuth: typeof import("@/server/auth/session");
 let ingestion: typeof import("@/server/services/ingestion");
 let lessonData: typeof import("@/server/student/lesson-data");
 let queueModule: typeof import("@/server/queue");
@@ -34,7 +35,6 @@ beforeAll(async () => {
   process.env.DATABASE_URL = infra.databaseUrl;
   process.env.REDIS_URL = infra.redisUrl;
   process.env.AUTH_SECRET = "a".repeat(40);
-  process.env.TEACHER_PASSWORD = "test-password";
   process.env.AI_PROVIDER = "mock";
   process.env.STORAGE_ROOT = storageRoot;
   process.env.LOGIN_MAX_FAILURES = "3";
@@ -48,9 +48,11 @@ beforeAll(async () => {
   queueModule = await import("@/server/queue");
   await queueModule.closeLessonQueue();
   prisma = (await import("@/server/db")).prisma;
+  accounts = await import("./helpers/accounts");
+  owner = await accounts.createTestUser(prisma);
+  cookie = await accounts.sessionCookieFor(owner);
   shareService = await import("@/server/services/share-links");
   studentAuth = await import("@/server/auth/student");
-  teacherAuth = await import("@/server/auth/session");
   ingestion = await import("@/server/services/ingestion");
   lessonData = await import("@/server/student/lesson-data");
   adminClasses = await import("@/app/api/admin/classes/route");
@@ -60,7 +62,6 @@ beforeAll(async () => {
   sourceRoute = await import("@/app/api/s/[token]/lessons/[lessonId]/source/route");
   sessionRoute = await import("@/app/api/s/[token]/session/route");
   loginRoute = await import("@/app/api/auth/login/route");
-  cookie = await teacherAuth.createSessionToken();
 }, 120_000);
 
 afterAll(async () => {
@@ -73,7 +74,9 @@ afterAll(async () => {
 });
 
 async function createLesson(name: string, status: "READY" | "FAILED" = "READY") {
-  const classroom = await prisma.class.create({ data: { name: `${name} ${Math.random()}` } });
+  const classroom = await accounts.createOwnedClass(prisma, owner.id, {
+    name: `${name} ${Math.random()}`,
+  });
   return prisma.lesson.create({
     data: {
       classId: classroom.id,
@@ -130,7 +133,7 @@ describe("security smoke", () => {
     const anonymous = await adminClasses.GET(new Request("http://localhost:3000/api/admin/classes"));
     expect(anonymous.status).toBe(401);
 
-    const share = await shareService.createShareLink({ lessonId: (await createLesson("Auth")).id });
+    const share = await shareService.createShareLink(owner.id, { lessonId: (await createLesson("Auth")).id });
     const studentJwt = await studentAuth.createStudentSessionToken({
       name: "Maria",
       normalizedName: "maria",
@@ -149,7 +152,7 @@ describe("security smoke", () => {
     const lessonA = await createLesson("Scoped A");
     const lessonB = await createLesson("Scoped B");
     await createGameQuestion(lessonA.id);
-    const share = await shareService.createShareLink({ lessonId: lessonA.id });
+    const share = await shareService.createShareLink(owner.id, { lessonId: lessonA.id });
     const sessionCookie = await studentSession(share.token);
     const request = (lessonId: string) =>
       new Request(`http://localhost:3000/api/s/${share.token}/lessons/${lessonId}/game/start`, {
@@ -170,7 +173,7 @@ describe("security smoke", () => {
 
   it("returns share tokens only to authenticated admins", async () => {
     const lesson = await createLesson("Admin listing");
-    const created = await shareService.createShareLink({ lessonId: lesson.id });
+    const created = await shareService.createShareLink(owner.id, { lessonId: lesson.id });
     const url = `http://localhost:3000/api/admin/share-links?lessonId=${lesson.id}`;
 
     const anonymous = await adminShareLinks.GET(new Request(url));
@@ -178,16 +181,33 @@ describe("security smoke", () => {
     expect(await anonymous.text()).not.toContain(created.token);
 
     const authed = await adminShareLinks.GET(
-      new Request(url, { headers: { cookie: `teacher_session=${cookie}` } }),
+      new Request(url, { headers: { cookie } }),
     );
     expect(authed.status).toBe(200);
     const body = (await authed.json()) as { links: Array<{ id: string; token: string | null }> };
     expect(body.links.find((link) => link.id === created.link.id)?.token).toBe(created.token);
   });
 
+  it("prevents another account from managing share links for a lesson", async () => {
+    const otherOwner = await accounts.createTestUser(prisma);
+    const lesson = await createLesson("Owner isolation");
+    const created = await shareService.createShareLink(owner.id, { lessonId: lesson.id });
+
+    await expect(
+      shareService.createShareLink(otherOwner.id, { lessonId: lesson.id }),
+    ).rejects.toMatchObject({ code: "not_found" });
+    await expect(
+      shareService.listShareLinks(otherOwner.id, { lessonId: lesson.id }),
+    ).rejects.toMatchObject({ code: "not_found" });
+    await expect(shareService.revokeShareLink(otherOwner.id, created.link.id)).rejects.toMatchObject({
+      code: "not_found",
+    });
+    expect((await prisma.shareLink.findUniqueOrThrow({ where: { id: created.link.id } })).revokedAt).toBeNull();
+  });
+
   it("never exposes a share link token as a field to students", async () => {
     const lesson = await createLesson("Token confidentiality");
-    const share = await shareService.createShareLink({ lessonId: lesson.id });
+    const share = await shareService.createShareLink(owner.id, { lessonId: lesson.id });
 
     const sessionResponse = await sessionRoute.POST(
       new Request(`http://localhost:3000/api/s/${share.token}/session`, {
@@ -212,13 +232,13 @@ describe("security smoke", () => {
   });
 
   it("rejects upload abuse and accepts concurrent valid uploads", async () => {
-    const classroom = await prisma.class.create({ data: { name: "Uploads" } });
-    const nonPdf = await ingestion.ingestUploads(classroom.id, [new File(["hello"], "hello.txt", { type: "text/plain" })]);
+    const classroom = await accounts.createOwnedClass(prisma, owner.id, { name: "Uploads" });
+    const nonPdf = await ingestion.ingestUploads(owner.id, classroom.id, [new File(["hello"], "hello.txt", { type: "text/plain" })]);
     expect(nonPdf[0].status).toBe("rejected");
 
     process.env.MAX_UPLOAD_BYTES = "100";
     resetEnvCache();
-    const tooLarge = await ingestion.ingestUploads(classroom.id, [new File([new Uint8Array(200)], "big.pdf", { type: "application/pdf" })]);
+    const tooLarge = await ingestion.ingestUploads(owner.id, classroom.id, [new File([new Uint8Array(200)], "big.pdf", { type: "application/pdf" })]);
     expect(tooLarge[0].status).toBe("rejected");
     process.env.MAX_UPLOAD_BYTES = String(2 * 1024 * 1024);
     resetEnvCache();
@@ -229,7 +249,7 @@ describe("security smoke", () => {
         return new File([bytes.buffer as ArrayBuffer], `concurrent-${index}.pdf`, { type: "application/pdf" });
       }),
     );
-    const results = await Promise.all(pdfs.map((file) => ingestion.ingestUploads(classroom.id, [file])));
+    const results = await Promise.all(pdfs.map((file) => ingestion.ingestUploads(owner.id, classroom.id, [file])));
     const accepted = results.flat().filter((result) => result.status === "accepted");
     expect(accepted).toHaveLength(5);
     expect(new Set(accepted.map((result) => result.lessonId)).size).toBe(5);
@@ -241,7 +261,11 @@ describe("security smoke", () => {
         new Request("http://localhost:3000/api/auth/login", {
           method: "POST",
           headers: { "content-type": "application/json", "x-forwarded-for": ip },
-          body: JSON.stringify({ password: "wrong" }),
+          body: JSON.stringify({
+            username: owner.username,
+            password: "wrong-password",
+            confirmPassword: "wrong-password",
+          }),
         }),
       );
     for (let index = 0; index < 3; index += 1) {
@@ -260,7 +284,7 @@ describe("security smoke", () => {
       data: { originalFilename: `Μάθημα "1".pdf` },
     });
 
-    const share = await shareService.createShareLink({ lessonId: lesson.id });
+    const share = await shareService.createShareLink(owner.id, { lessonId: lesson.id });
     const sessionCookie = await studentSession(share.token);
     const params = (lessonId = lesson.id) => ({ params: Promise.resolve({ token: share.token, lessonId }) });
     const request = (lessonId = lesson.id, headers: Record<string, string> = {}) =>
@@ -299,7 +323,7 @@ describe("security smoke", () => {
     expect(new Uint8Array(await ranged.arrayBuffer())).toEqual(new Uint8Array(Buffer.from("%PDF")));
 
     const missingFile = await createLesson("Missing-file");
-    const missingShare = await shareService.createShareLink({ lessonId: missingFile.id });
+    const missingShare = await shareService.createShareLink(owner.id, { lessonId: missingFile.id });
     const missing = await sourceRoute.GET(
       new Request(`http://localhost:3000/api/s/${missingShare.token}/lessons/${missingFile.id}/source`, {
         headers: { cookie: await studentSession(missingShare.token) },
@@ -315,7 +339,7 @@ describe("security smoke", () => {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const response = await eventsRoute.GET(
         new Request(`http://localhost:3000/api/admin/lessons/${lesson.id}/events`, {
-          headers: { cookie: `teacher_session=${cookie}` },
+          headers: { cookie },
         }),
         { params: Promise.resolve({ lessonId: lesson.id }) },
       );

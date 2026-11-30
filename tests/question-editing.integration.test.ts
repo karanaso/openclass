@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { nextTestAccessCode } from "./helpers/access-code";
-import type { PrismaClient, QuestionMode, QuestionType } from "@prisma/client";
+import type { PrismaClient, QuestionMode, QuestionType, User } from "@prisma/client";
 import { startTestInfra, type TestInfra } from "./helpers/infra";
 import { resetEnvCache } from "@/lib/env";
 
@@ -10,20 +10,22 @@ let questionsService: typeof import("@/server/services/questions");
 let questionsRoute: typeof import("@/app/api/admin/lessons/[lessonId]/questions/route");
 let questionRoute: typeof import("@/app/api/admin/lessons/[lessonId]/questions/[questionId]/route");
 let cookie: string;
+let owner: User;
+let accounts: typeof import("./helpers/accounts");
 
 beforeAll(async () => {
   infra = await startTestInfra();
   process.env.DATABASE_URL = infra.databaseUrl;
   process.env.AUTH_SECRET = "a".repeat(40);
-  process.env.TEACHER_PASSWORD = "test";
   resetEnvCache();
 
   prisma = (await import("@/server/db")).prisma;
+  accounts = await import("./helpers/accounts");
+  owner = await accounts.createTestUser(prisma);
+  cookie = await accounts.sessionCookieFor(owner);
   questionsService = await import("@/server/services/questions");
   questionsRoute = await import("@/app/api/admin/lessons/[lessonId]/questions/route");
   questionRoute = await import("@/app/api/admin/lessons/[lessonId]/questions/[questionId]/route");
-  const session = await import("@/server/auth/session");
-  cookie = await session.createSessionToken();
 }, 120_000);
 
 afterAll(async () => {
@@ -88,7 +90,9 @@ async function addQuestion(input: {
 
 async function createLessonWithQuestions(status: "READY" | "GENERATING" = "READY") {
   sequence += 1;
-  const classroom = await prisma.class.create({ data: { name: `Question editing ${sequence}-${Date.now()}` } });
+  const classroom = await accounts.createOwnedClass(prisma, owner.id, {
+    name: `Question editing ${sequence}-${Date.now()}`,
+  });
   const lesson = await prisma.lesson.create({
     data: {
       classId: classroom.id,
@@ -132,7 +136,7 @@ async function createLessonWithQuestions(status: "READY" | "GENERATING" = "READY
 
 function request(pathname: string, init: RequestInit = {}, withAuth = true) {
   const headers = new Headers(init.headers);
-  if (withAuth) headers.set("cookie", `teacher_session=${cookie}`);
+  if (withAuth) headers.set("cookie", cookie);
   headers.set("origin", "http://localhost:3000");
   if (init.body) headers.set("content-type", "application/json");
   return new Request(`http://localhost:3000${pathname}`, { ...init, headers });
@@ -168,7 +172,7 @@ describe("question editing service", () => {
   it("lists both modes in position order with both locale translations", async () => {
     const { lesson } = await createLessonWithQuestions();
 
-    const listed = await questionsService.listLessonQuestions(lesson.id);
+    const listed = await questionsService.listLessonQuestions(owner.id, lesson.id);
 
     const questionnaire = listed.filter((question) => question.mode === "QUESTIONNAIRE");
     const game = listed.filter((question) => question.mode === "GAME");
@@ -186,7 +190,7 @@ describe("question editing service", () => {
     const first = await createLessonWithQuestions();
     const second = await createLessonWithQuestions();
 
-    const listed = await questionsService.listLessonQuestions(first.lesson.id);
+    const listed = await questionsService.listLessonQuestions(owner.id, first.lesson.id);
 
     expect(listed).toHaveLength(3);
     expect(listed.map((question) => question.id)).not.toContain(second.game.id);
@@ -217,6 +221,7 @@ describe("question editing service", () => {
       const beforeOther = await storedQuestion(questionnaireSecond.id);
 
       const saved = await questionsService.updateQuestion(
+        owner.id,
         lesson.id,
         questionnaire.id,
         contentFor("TRUE_FALSE", "updated"),
@@ -243,7 +248,7 @@ describe("question editing service", () => {
       const input = contentFor("TRUE_FALSE", "blank");
       input.translations.el.prompt = "   ";
 
-      await expect(questionsService.updateQuestion(lesson.id, questionnaire.id, input)).rejects.toThrow();
+      await expect(questionsService.updateQuestion(owner.id, lesson.id, questionnaire.id, input)).rejects.toThrow();
 
       expect(await storedQuestion(questionnaire.id)).toEqual(before);
     });
@@ -256,12 +261,12 @@ describe("question editing service", () => {
       const tooMany = contentFor("TRUE_FALSE", "too-many");
       tooMany.translations.el.options = options(4, "Extra");
       tooMany.translations.en.options = options(4, "Extra");
-      await expect(questionsService.updateQuestion(lesson.id, questionnaire.id, tooMany)).rejects.toThrow();
+      await expect(questionsService.updateQuestion(owner.id, lesson.id, questionnaire.id, tooMany)).rejects.toThrow();
 
       const tooFew = contentFor("MULTIPLE_CHOICE", "too-few");
       tooFew.translations.el.options = options(2, "Few");
       tooFew.translations.en.options = options(2, "Few");
-      await expect(questionsService.updateQuestion(lesson.id, questionnaireSecond.id, tooFew)).rejects.toThrow();
+      await expect(questionsService.updateQuestion(owner.id, lesson.id, questionnaireSecond.id, tooFew)).rejects.toThrow();
 
       expect(await storedQuestion(questionnaire.id)).toEqual(trueFalseBefore);
       expect(await storedQuestion(questionnaireSecond.id)).toEqual(multipleChoiceBefore);
@@ -273,7 +278,7 @@ describe("question editing service", () => {
       const input = contentFor("TRUE_FALSE", "misaligned");
       input.translations.en.options = [...input.translations.en.options].reverse();
 
-      await expect(questionsService.updateQuestion(lesson.id, questionnaire.id, input)).rejects.toThrow();
+      await expect(questionsService.updateQuestion(owner.id, lesson.id, questionnaire.id, input)).rejects.toThrow();
 
       expect(await storedQuestion(questionnaire.id)).toEqual(before);
     });
@@ -283,7 +288,7 @@ describe("question editing service", () => {
       const before = await storedQuestion(questionnaire.id);
 
       await expect(
-        questionsService.updateQuestion(lesson.id, questionnaire.id, {
+        questionsService.updateQuestion(owner.id, lesson.id, questionnaire.id, {
           ...contentFor("TRUE_FALSE", "missing-correct"),
           correctOptionId: "d",
         }),
@@ -297,7 +302,7 @@ describe("question editing service", () => {
       const before = await storedQuestion(questionnaire.id);
 
       await expect(
-        questionsService.updateQuestion(lesson.id, questionnaire.id, {
+        questionsService.updateQuestion(owner.id, lesson.id, questionnaire.id, {
           ...contentFor("TRUE_FALSE", "bad-page"),
           sourcePage: 4,
         }),
@@ -311,13 +316,13 @@ describe("question editing service", () => {
       const before = await storedQuestion(questionnaire.id);
 
       await expect(
-        questionsService.updateQuestion(lesson.id, questionnaire.id, {
+        questionsService.updateQuestion(owner.id, lesson.id, questionnaire.id, {
           ...contentFor("TRUE_FALSE", "type-change"),
           type: "MULTIPLE_CHOICE",
         }),
       ).rejects.toThrow();
       await expect(
-        questionsService.updateQuestion(lesson.id, questionnaire.id, {
+        questionsService.updateQuestion(owner.id, lesson.id, questionnaire.id, {
           ...contentFor("TRUE_FALSE", "mode-change"),
           mode: "GAME",
         }),
@@ -333,11 +338,31 @@ describe("question editing service", () => {
       const secondBefore = await storedQuestion(second.questionnaire.id);
 
       await expect(
-        questionsService.updateQuestion(first.lesson.id, second.questionnaire.id, contentFor("TRUE_FALSE", "foreign")),
+        questionsService.updateQuestion(owner.id, first.lesson.id, second.questionnaire.id, contentFor("TRUE_FALSE", "foreign")),
       ).rejects.toThrow();
 
       expect(await storedQuestion(first.questionnaire.id)).toEqual(firstBefore);
       expect(await storedQuestion(second.questionnaire.id)).toEqual(secondBefore);
+    });
+
+    it("rejects another owner's lesson without changing its questions", async () => {
+      const otherOwner = await accounts.createTestUser(prisma);
+      const { lesson, questionnaire } = await createLessonWithQuestions();
+      const before = await storedQuestion(questionnaire.id);
+
+      await expect(questionsService.listLessonQuestions(otherOwner.id, lesson.id)).rejects.toMatchObject({
+        code: "not_found",
+      });
+      await expect(
+        questionsService.updateQuestion(
+          otherOwner.id,
+          lesson.id,
+          questionnaire.id,
+          contentFor("TRUE_FALSE", "foreign-owner"),
+        ),
+      ).rejects.toMatchObject({ code: "not_found" });
+
+      expect(await storedQuestion(questionnaire.id)).toEqual(before);
     });
 
     it("rejects updates while the lesson is not ready", async () => {
@@ -345,7 +370,7 @@ describe("question editing service", () => {
       const before = await storedQuestion(questionnaire.id);
 
       await expect(
-        questionsService.updateQuestion(lesson.id, questionnaire.id, contentFor("TRUE_FALSE", "not-ready")),
+        questionsService.updateQuestion(owner.id, lesson.id, questionnaire.id, contentFor("TRUE_FALSE", "not-ready")),
       ).rejects.toThrow();
 
       expect(await storedQuestion(questionnaire.id)).toEqual(before);
@@ -356,7 +381,7 @@ describe("question editing service", () => {
     it("appends a questionnaire question after the last one", async () => {
       const { lesson } = await createLessonWithQuestions();
 
-      const saved = await questionsService.createQuestion(lesson.id, {
+      const saved = await questionsService.createQuestion(owner.id, lesson.id, {
         ...contentFor("MULTIPLE_CHOICE", "new-questionnaire"),
         mode: "QUESTIONNAIRE",
         type: "MULTIPLE_CHOICE",
@@ -380,7 +405,7 @@ describe("question editing service", () => {
     it("appends a game question after the last one", async () => {
       const { lesson } = await createLessonWithQuestions();
 
-      const saved = await questionsService.createQuestion(lesson.id, {
+      const saved = await questionsService.createQuestion(owner.id, lesson.id, {
         ...contentFor("TRUE_FALSE", "new-game"),
         mode: "GAME",
         type: "TRUE_FALSE",
@@ -403,7 +428,7 @@ describe("question editing service", () => {
       };
       input.translations.el.options = options(4, "Wrong");
 
-      await expect(questionsService.createQuestion(lesson.id, input)).rejects.toThrow();
+      await expect(questionsService.createQuestion(owner.id, lesson.id, input)).rejects.toThrow();
 
       expect(await prisma.question.count({ where: { lessonId: lesson.id } })).toBe(before);
     });
@@ -412,7 +437,7 @@ describe("question editing service", () => {
       const { lesson } = await createLessonWithQuestions();
 
       await expect(
-        questionsService.createQuestion(lesson.id, {
+        questionsService.createQuestion(owner.id, lesson.id, {
           ...contentFor("TRUE_FALSE", "bad-page"),
           mode: "QUESTIONNAIRE",
           type: "TRUE_FALSE",
@@ -427,7 +452,7 @@ describe("question editing service", () => {
       const { lesson } = await createLessonWithQuestions("GENERATING");
 
       await expect(
-        questionsService.createQuestion(lesson.id, {
+        questionsService.createQuestion(owner.id, lesson.id, {
           ...contentFor("TRUE_FALSE", "not-ready"),
           mode: "QUESTIONNAIRE",
           type: "TRUE_FALSE",
@@ -439,7 +464,7 @@ describe("question editing service", () => {
 
     it("rejects an unknown lesson", async () => {
       await expect(
-        questionsService.createQuestion("missing-lesson", {
+        questionsService.createQuestion(owner.id, "missing-lesson", {
           ...contentFor("TRUE_FALSE", "missing"),
           mode: "QUESTIONNAIRE",
           type: "TRUE_FALSE",

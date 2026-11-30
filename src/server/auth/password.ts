@@ -1,34 +1,20 @@
 import argon2 from "argon2";
-import { timingSafeEqual } from "node:crypto";
-import { getEnv } from "@/lib/env";
 
-function safeEqual(provided: string, expected: string): boolean {
-  const a = Buffer.from(provided);
-  const b = Buffer.from(expected);
-  const length = Math.max(a.length, b.length, 1);
-  const pa = Buffer.alloc(length);
-  const pb = Buffer.alloc(length);
-  a.copy(pa);
-  b.copy(pb);
-  return timingSafeEqual(pa, pb) && a.length === b.length;
+const ARGON2_OPTIONS = {
+  type: argon2.argon2id,
+  memoryCost: 65536,
+  timeCost: 3,
+  parallelism: 4,
+} as const;
+
+export async function hashPassword(password: string): Promise<string> {
+  return argon2.hash(password, ARGON2_OPTIONS);
 }
 
-export function isAuthConfigured(): boolean {
-  const hasPassword = Boolean(process.env.TEACHER_PASSWORD || process.env.TEACHER_PASSWORD_HASH);
-  return hasPassword && (process.env.AUTH_SECRET?.length ?? 0) >= 32;
-}
-
-export async function verifyTeacherPassword(provided: string): Promise<boolean> {
-  const env = getEnv();
-  if (env.TEACHER_PASSWORD_HASH) {
-    try {
-      return await argon2.verify(env.TEACHER_PASSWORD_HASH, provided);
-    } catch {
-      return false;
-    }
+export async function verifyPassword(hash: string, password: string): Promise<boolean> {
+  try {
+    return await argon2.verify(hash, password);
+  } catch {
+    return false;
   }
-  if (env.TEACHER_PASSWORD) {
-    return safeEqual(provided, env.TEACHER_PASSWORD);
-  }
-  return false;
 }

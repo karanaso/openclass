@@ -5,8 +5,8 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request, context: { params: Promise<{ classId: string }> }) {
-  return withAdmin(request, async () => {
+  return withAdmin(request, async ({ session }) => {
     const { classId } = await context.params;
-    return json({ results: await getClassResults(classId) });
+    return json({ results: await getClassResults(session.userId, classId) });
   });
 }

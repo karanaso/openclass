@@ -11,6 +11,7 @@ const lesson = {
   storageKey: "lessons/lesson-1/original.pdf",
   sourceLocale: "en",
   status: "QUEUED",
+  class: { ownerId: "owner-1" },
 };
 
 vi.mock("node:fs/promises", () => ({
@@ -85,7 +86,7 @@ describe("extract processor resource discovery", () => {
     const { processExtract } = await import("@/worker/processors/extract");
     await processExtract({ lessonId: "lesson-1", stage: "extract", version: 4 });
 
-    expect(createSuggestedResources).toHaveBeenCalledWith("lesson-1", [
+    expect(createSuggestedResources).toHaveBeenCalledWith("owner-1", "lesson-1", [
       { url: "https://example.com/resource", title: "Resource", source: "TEXT", sourcePage: 1 },
     ]);
     expect(enqueueStage).toHaveBeenCalledWith({

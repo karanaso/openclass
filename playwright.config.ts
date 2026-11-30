@@ -19,5 +19,6 @@ export default defineConfig({
     url: "http://localhost:3000/el",
     reuseExistingServer: true,
     timeout: 120_000,
+    env: { AI_PROVIDER: "mock" },
   },
 });

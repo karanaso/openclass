@@ -7,9 +7,9 @@ export const dynamic = "force-dynamic";
 export async function DELETE(request: Request, context: { params: Promise<{ attemptId: string }> }) {
   return withAdmin(
     request,
-    async () => {
+    async ({ session }) => {
       const { attemptId } = await context.params;
-      return json(await deleteAttempt(attemptId));
+      return json(await deleteAttempt(session.userId, attemptId));
     },
     { mutation: true },
   );

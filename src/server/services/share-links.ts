@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { PrismaClient } from "@prisma/client";
 import { prisma as defaultPrisma } from "@/server/db";
 import { AppError, ValidationError } from "@/lib/errors";
+import { requireOwnedShareLink } from "@/server/repositories/ownership";
 
 export const shareLinkInputSchema = z
   .object({
@@ -22,14 +23,24 @@ export function newShareToken(): string {
   return randomBytes(32).toString("base64url");
 }
 
-export async function createShareLink(input: unknown, db: PrismaClient = defaultPrisma) {
+export async function createShareLink(
+  ownerId: string,
+  input: unknown,
+  db: PrismaClient = defaultPrisma,
+) {
   const parsed = shareLinkInputSchema.parse(input);
   if (parsed.classId) {
-    const classroom = await db.class.findUnique({ where: { id: parsed.classId }, select: { id: true } });
+    const classroom = await db.class.findFirst({
+      where: { id: parsed.classId, ownerId },
+      select: { id: true },
+    });
     if (!classroom) throw new AppError("not_found", "Class not found", 404);
   }
   if (parsed.lessonId) {
-    const lesson = await db.lesson.findUnique({ where: { id: parsed.lessonId }, select: { id: true } });
+    const lesson = await db.lesson.findFirst({
+      where: { id: parsed.lessonId, class: { ownerId } },
+      select: { id: true },
+    });
     if (!lesson) throw new AppError("not_found", "Lesson not found", 404);
   }
 
@@ -48,11 +59,26 @@ export async function createShareLink(input: unknown, db: PrismaClient = default
 }
 
 export async function listShareLinks(
+  ownerId: string,
   input: { classId?: string; lessonId?: string },
   db: PrismaClient = defaultPrisma,
 ) {
   if (!input.classId && !input.lessonId) {
     throw new ValidationError("Provide classId or lessonId");
+  }
+  if (input.classId) {
+    const classroom = await db.class.findFirst({
+      where: { id: input.classId, ownerId },
+      select: { id: true },
+    });
+    if (!classroom) throw new AppError("not_found", "Class not found", 404);
+  }
+  if (input.lessonId) {
+    const lesson = await db.lesson.findFirst({
+      where: { id: input.lessonId, class: { ownerId } },
+      select: { id: true },
+    });
+    if (!lesson) throw new AppError("not_found", "Lesson not found", 404);
   }
   return db.shareLink.findMany({
     where: {
@@ -63,10 +89,13 @@ export async function listShareLinks(
   });
 }
 
-export async function revokeShareLink(id: string, db: PrismaClient = defaultPrisma) {
-  const link = await db.shareLink.findUnique({ where: { id } });
-  if (!link) throw new AppError("not_found", "Share link not found", 404);
-  return db.shareLink.update({ where: { id }, data: { revokedAt: new Date() } });
+export async function revokeShareLink(
+  ownerId: string,
+  id: string,
+  db: PrismaClient = defaultPrisma,
+) {
+  const link = await requireOwnedShareLink(ownerId, id, db);
+  return db.shareLink.update({ where: { id: link.id }, data: { revokedAt: new Date() } });
 }
 
 export async function resolveShareToken(token: string, db: PrismaClient = defaultPrisma) {

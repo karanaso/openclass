@@ -8,9 +8,9 @@ export const dynamic = "force-dynamic";
 export async function POST(request: Request, context: { params: Promise<{ lessonId: string }> }) {
   return withAdmin(
     request,
-    async () => {
+    async ({ session }) => {
       const { lessonId } = await context.params;
-      const accessCode = await regenerateAccessCode(lessonId);
+      const accessCode = await regenerateAccessCode(session.userId, lessonId);
       return NextResponse.json({ accessCode });
     },
     { mutation: true },

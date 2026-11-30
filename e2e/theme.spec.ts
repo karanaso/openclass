@@ -1,14 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { PDFDocument, StandardFonts } from "pdf-lib";
+import { loginAsTeacher } from "./helpers";
 
 const STORAGE_KEY = "lessonlab-theme";
-
-async function login(page: Page) {
-  await page.goto("/el/login");
-  await page.getByLabel("Κωδικός πρόσβασης").fill("change-me");
-  await page.getByTestId("login-submit").click();
-  await expect(page).toHaveURL(/\/el\/admin/);
-}
 
 async function makePdf() {
   const document = await PDFDocument.create();
@@ -120,7 +114,7 @@ test.describe("appearance theme", () => {
   test("student lesson header choice persists into the lesson tabs", async ({ page }) => {
     test.setTimeout(180_000);
     const suffix = Date.now().toString(36);
-    await login(page);
+    await loginAsTeacher(page);
     const { classroomId, token } = await createReadyLesson(page, suffix);
 
     try {

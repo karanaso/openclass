@@ -1,14 +1,39 @@
 import { randomInt } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
+import { hashPassword } from "../src/server/auth/password";
 
 const prisma = new PrismaClient();
 
 async function main() {
-  const existingClass = await prisma.class.findFirst({ where: { name: "Demo Class" } });
+  const owner = await prisma.user.upsert({
+    where: { usernameNormalized: "demo" },
+    update: {},
+    create: {
+      username: "demo",
+      usernameNormalized: "demo",
+      passwordHash: await hashPassword("demo-password"),
+    },
+  });
+
+  await prisma.appSetting.upsert({
+    where: { id: "singleton" },
+    create: { id: "singleton", superAdminId: owner.id },
+    update: { superAdminId: owner.id },
+  });
+
+  const existingClass = await prisma.class.findFirst({
+    where: { name: "Demo Class", ownerId: owner.id },
+  });
   const demoClass =
     existingClass ??
     (await prisma.class.create({
-      data: { name: "Demo Class", description: "A development class", color: "#2563eb", position: 0 },
+      data: {
+        ownerId: owner.id,
+        name: "Demo Class",
+        description: "A development class",
+        color: "#2563eb",
+        position: 0,
+      },
     }));
 
   const existingLesson = await prisma.lesson.findFirst({

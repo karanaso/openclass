@@ -21,6 +21,7 @@ import type { Locale } from "@/lib/locale";
 import { parseLessonRubric } from "@/lib/rubric";
 import { parseLessonTopics } from "@/lib/topics";
 import { getLessonDetail } from "@/server/services/classes";
+import { requireTeacher } from "@/server/auth/guard";
 import { listLessonCards } from "@/server/services/cards";
 import { listLessonQuestions } from "@/server/services/questions";
 import { listLessonResources } from "@/server/services/resources";
@@ -39,18 +40,19 @@ export default async function LessonDetailPage({
   const { locale, lessonId } = await params;
   setRequestLocale(locale);
   const t = await getTranslations("admin");
+  const session = await requireTeacher();
 
   let lesson;
   try {
-    lesson = await getLessonDetail(lessonId);
+    lesson = await getLessonDetail(session.userId, lessonId);
   } catch {
     notFound();
   }
 
   const [cards, questions, resources] = await Promise.all([
-    listLessonCards(lesson.id),
-    listLessonQuestions(lesson.id),
-    listLessonResources(lesson.id),
+    listLessonCards(session.userId, lesson.id),
+    listLessonQuestions(session.userId, lesson.id),
+    listLessonResources(session.userId, lesson.id),
   ]);
 
   const tokens = lesson.jobs.reduce((sum, job) => sum + job.inputTokens + job.outputTokens, 0);

@@ -4,7 +4,7 @@ Turn class PDFs into interactive lessons: study cards, a bilingual quiz bank, a 
 
 ## Features
 
-- Teacher-only admin with environment-configured credentials
+- Multi-tenant teacher accounts with username/password registration and super-admin controls
 - Classes, bulk PDF upload, private storage, durable background processing
 - OpenAI-generated, source-grounded content in Greek and English
 - AI-generated bilingual lesson topics and assessment rubrics that teachers can edit
@@ -24,7 +24,7 @@ Next.js 15 · TypeScript · PostgreSQL 16 · Prisma · Redis · BullMQ · OpenAI
 
 ```bash
 cp .env.example .env
-# Set AUTH_SECRET, TEACHER_PASSWORD, and either OPENAI_API_KEY or AI_PROVIDER=mock
+# Set AUTH_SECRET, and either OPENAI_API_KEY or AI_PROVIDER=mock
 
 docker run -d --name lessonlab-postgres -e POSTGRES_USER=lessonlab \
   -e POSTGRES_PASSWORD=lessonlab -e POSTGRES_DB=lessonlab -p 5432:5432 postgres:16-alpine
@@ -43,7 +43,7 @@ Set `AI_PROVIDER=mock` to develop without external keys.
 
 ```bash
 cp .env.example .env
-# Set AUTH_SECRET, TEACHER_PASSWORD, OPENAI_API_KEY, and APP_BASE_URL
+# Set AUTH_SECRET, OPENAI_API_KEY, and APP_BASE_URL
 docker compose build
 docker compose up -d
 ```
@@ -60,7 +60,6 @@ docker build --target all-in-one -t lessonlab:all-in-one .
 docker run -d --name lessonlab \
   -p 3000:3000 \
   -e AUTH_SECRET="$(openssl rand -base64 48)" \
-  -e TEACHER_PASSWORD='change-me' \
   -e OPENAI_API_KEY='sk-...' \
   -e APP_BASE_URL='http://localhost:3000' \
   -v lessonlab-data:/data \

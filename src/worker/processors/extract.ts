@@ -11,7 +11,10 @@ import { createSuggestedResources } from "@/server/services/resources";
 import { getStorage } from "@/server/storage";
 
 export async function processExtract(data: PipelineJob): Promise<void> {
-  const lesson = await prisma.lesson.findUnique({ where: { id: data.lessonId } });
+  const lesson = await prisma.lesson.findUnique({
+    where: { id: data.lessonId },
+    include: { class: { select: { ownerId: true } } },
+  });
   if (!lesson || lesson.status === "CANCELLED") return;
 
   await setLessonStatus(lesson.id, "EXTRACTING");
@@ -41,7 +44,7 @@ export async function processExtract(data: PipelineJob): Promise<void> {
   try {
     const candidates = await discoverResourceCandidates(bytes, pages);
     if (candidates.length > 0) {
-      await createSuggestedResources(lesson.id, candidates);
+      await createSuggestedResources(lesson.class.ownerId, lesson.id, candidates);
     }
   } catch (error) {
     logger.warn({ lessonId: lesson.id, err: error }, "resource discovery failed");

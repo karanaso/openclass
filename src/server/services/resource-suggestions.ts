@@ -33,12 +33,13 @@ function cleanDescription(value: string | null | undefined): string | null {
 }
 
 export async function suggestLessonResources(
+  ownerId: string,
   lessonId: string,
   options: SuggestResourcesOptions = {},
 ): Promise<CreateSuggestedResourcesResult> {
   const db = options.db ?? defaultPrisma;
-  const lesson = await db.lesson.findUnique({
-    where: { id: lessonId },
+  const lesson = await db.lesson.findFirst({
+    where: { id: lessonId, class: { ownerId } },
     include: { pages: { orderBy: { pageNumber: "asc" } } },
   });
   if (!lesson) throw new NotFoundError("Lesson not found");
@@ -105,5 +106,5 @@ export async function suggestLessonResources(
   }
 
   if (candidates.length === 0) return { created: 0, resources: [] };
-  return createSuggestedResources(lessonId, candidates, db);
+  return createSuggestedResources(ownerId, lessonId, candidates, db);
 }
