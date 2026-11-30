@@ -3,6 +3,19 @@ import { createOwnedClass, ensureE2eTeacher, loginAsTeacher, prismaClient } from
 
 test.use({ trace: "off" });
 
+let originalSettings: { superAdminId: string | null; registrationEnabled: boolean } | null = null;
+
+test.afterEach(async () => {
+  if (!originalSettings) return;
+  const prisma = prismaClient();
+  try {
+    await prisma.appSetting.update({ where: { id: "singleton" }, data: originalSettings });
+  } finally {
+    await prisma.$disconnect();
+    originalSettings = null;
+  }
+});
+
 test("two accounts have isolated workspaces and the first is super admin", async ({ page, browser }) => {
   const suffix = Date.now().toString(36);
   const className = `Isolated ${suffix}`;
@@ -10,6 +23,11 @@ test("two accounts have isolated workspaces and the first is super admin", async
 
   const prisma = prismaClient();
   try {
+    const current = await prisma.appSetting.findUnique({ where: { id: "singleton" } });
+    originalSettings = {
+      superAdminId: current?.superAdminId ?? null,
+      registrationEnabled: current?.registrationEnabled ?? true,
+    };
     const user = await ensureE2eTeacher(prisma);
     await prisma.appSetting.upsert({
       where: { id: "singleton" },

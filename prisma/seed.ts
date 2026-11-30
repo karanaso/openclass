@@ -18,8 +18,15 @@ async function main() {
   await prisma.appSetting.upsert({
     where: { id: "singleton" },
     create: { id: "singleton", superAdminId: owner.id },
-    update: { superAdminId: owner.id },
+    update: {},
   });
+  const settings = await prisma.appSetting.findUniqueOrThrow({ where: { id: "singleton" } });
+  if (!settings.superAdminId) {
+    await prisma.appSetting.update({
+      where: { id: "singleton" },
+      data: { superAdminId: owner.id },
+    });
+  }
 
   const existingClass = await prisma.class.findFirst({
     where: { name: "Demo Class", ownerId: owner.id },

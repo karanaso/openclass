@@ -3,9 +3,27 @@ import { ensureE2eTeacher, loginAsTeacher, prismaClient } from "./helpers";
 
 test.use({ trace: "off" });
 
+let originalSettings: { superAdminId: string | null; registrationEnabled: boolean } | null = null;
+
+test.afterEach(async () => {
+  if (!originalSettings) return;
+  const prisma = prismaClient();
+  try {
+    await prisma.appSetting.update({ where: { id: "singleton" }, data: originalSettings });
+  } finally {
+    await prisma.$disconnect();
+    originalSettings = null;
+  }
+});
+
 test("super admin controls registration, invites, account status, and deletion", async ({ page }) => {
   const prisma = prismaClient();
   try {
+    const current = await prisma.appSetting.findUnique({ where: { id: "singleton" } });
+    originalSettings = {
+      superAdminId: current?.superAdminId ?? null,
+      registrationEnabled: current?.registrationEnabled ?? true,
+    };
     const user = await ensureE2eTeacher(prisma);
     await prisma.appSetting.upsert({
       where: { id: "singleton" },
