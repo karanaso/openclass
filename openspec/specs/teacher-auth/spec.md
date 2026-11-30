@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Restrict every class, lesson, generation, and results action to an authenticated teacher whose credentials are configured through the deployment environment.
+Restrict every class, lesson, generation, and results action to an authenticated teacher account.
 
 ## Requirements
 
