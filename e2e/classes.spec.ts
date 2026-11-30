@@ -77,12 +77,19 @@ test("teacher can create, rename, reorder, and delete classes", async ({ page })
 
   const renamedCard = page.locator(`[data-class-name="${renamed}"]`);
   const cardB = page.locator(`[data-class-name="${nameB}"]`);
+  const reorderSaved = page.waitForResponse(
+    (response) =>
+      response.url().includes("/api/admin/classes/order") &&
+      response.request().method() === "PUT",
+  );
   const dataTransfer = await page.evaluateHandle(() => new DataTransfer());
   await cardB.dispatchEvent("dragstart", { dataTransfer });
   await page.waitForTimeout(100);
   await renamedCard.dispatchEvent("dragover", { dataTransfer });
   await renamedCard.dispatchEvent("drop", { dataTransfer });
   await cardB.dispatchEvent("dragend", { dataTransfer });
+  const reorderResponse = await reorderSaved;
+  expect(reorderResponse.ok()).toBeTruthy();
 
   await expect
     .poll(async () => {

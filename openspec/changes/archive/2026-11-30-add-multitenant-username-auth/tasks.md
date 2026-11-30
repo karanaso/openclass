@@ -46,7 +46,7 @@
 - [x] 5.3 Add a student-access regression test where lessons from two accounts are opened through their share links and 9-digit codes; verify students reach the correct lesson without an account and cannot use a student token on admin APIs.
 - [x] 5.4 Add an end-to-end test for unknown-username registration and two-account isolation in the admin UI; verify the first account inherits seeded legacy data and becomes super admin, the second sees an empty class list, and neither can open the other's class URL.
 - [x] 5.5 Add an end-to-end test for registration controls: disable public registration, verify an unknown username is rejected, create and use a single-use invite, verify reuse fails, disable and re-enable a regular account, and delete an account with confirmation; verify every state change is reflected in the UI.
-- [ ] 5.6 Run the full verification suite — `npm run typecheck`, `npm run lint`, `npm test`, `npm run test:integration`, `npm run test:e2e`, and `npm run build` — and resolve every failure before considering the change complete.
+- [x] 5.6 Run the full verification suite — `npm run typecheck`, `npm run lint`, `npm test`, `npm run test:integration`, `npm run test:e2e`, and `npm run build` — and resolve every failure before considering the change complete.
 
 ## Workflow follow-up
 

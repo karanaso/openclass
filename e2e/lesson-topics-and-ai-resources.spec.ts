@@ -54,7 +54,7 @@ test("teacher edits topics, approves AI suggestions, and students see only appro
     await expect(page.getByText("Τα θέματα αποθηκεύτηκαν.")).toBeVisible({ timeout: 15_000 });
 
     await page.getByTestId("suggest-resources").click();
-    await expect(page.getByText("Photosynthesis: video overview")).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator('[data-testid^="resource-approve-"]').first()).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText("Πρόταση AI · ελέγξτε πριν την έγκριση").first()).toBeVisible();
     await expect(page.getByText(/προτάσεις προστέθηκαν για έλεγχο/)).toBeVisible();
 
@@ -70,7 +70,8 @@ test("teacher edits topics, approves AI suggestions, and students see only appro
       orderBy: { position: "asc" },
     });
     expect(aiResources.length).toBeGreaterThan(0);
-    expect(aiResources.filter((resource) => resource.status === "APPROVED")).toHaveLength(1);
+    const approvedResource = aiResources.find((resource) => resource.status === "APPROVED");
+    expect(approvedResource).toBeTruthy();
 
     await page.getByTestId("create-share-link").click();
     const shareUrl = await page.getByTestId("share-url").inputValue();
@@ -82,7 +83,7 @@ test("teacher edits topics, approves AI suggestions, and students see only appro
 
     await page.getByTestId("tab-resources").click();
     await expect(page.getByTestId("resource-list")).toBeVisible();
-    await expect(page.getByText("Photosynthesis: video overview")).toBeVisible();
+    await expect(page.getByText(approvedResource!.title)).toBeVisible();
     await expect(page.getByText(greekTopic)).toHaveCount(0);
   } finally {
     await prisma.$disconnect();

@@ -79,6 +79,7 @@ test.describe("appearance theme", () => {
     expect(firstPaint.scheme).toContain("dark");
     expect(firstPaint.preference).toBe("system");
 
+    await page.waitForLoadState("networkidle");
     await page.getByTestId("theme-switcher").selectOption("light");
     await expect(html).not.toHaveClass(/dark/);
     await expect.poll(() => page.evaluate((key) => localStorage.getItem(key), STORAGE_KEY)).toBe("light");
@@ -87,6 +88,7 @@ test.describe("appearance theme", () => {
     await expect(html).not.toHaveClass(/dark/);
     await expect(page.getByTestId("theme-switcher")).toHaveValue("light");
 
+    await page.waitForLoadState("networkidle");
     await page.getByTestId("theme-switcher").selectOption("dark");
     await page.reload({ waitUntil: "domcontentloaded" });
     await expect(html).toHaveClass(/dark/);
