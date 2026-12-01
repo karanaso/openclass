@@ -92,13 +92,14 @@ model AppSetting {
 }
 
 model RegistrationInvite {
-  id          String    @id @default(cuid())
-  tokenHash   String    @unique
-  createdById String
-  usedById    String?
-  usedAt      DateTime?
-  revokedAt   DateTime?
-  createdAt   DateTime  @default(now())
+  id             String    @id @default(cuid())
+  tokenHash      String    @unique
+  tokenEncrypted String?
+  createdById    String
+  usedById       String?
+  usedAt         DateTime?
+  revokedAt      DateTime?
+  createdAt      DateTime  @default(now())
 
   createdBy User  @relation("InviteCreator", fields: [createdById], references: [id], onDelete: Cascade)
   usedBy    User? @relation("InviteConsumer", fields: [usedById], references: [id], onDelete: SetNull)

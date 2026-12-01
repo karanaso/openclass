@@ -23,6 +23,7 @@ type Invite = {
   revokedAt: string | null;
   usedByUsername: string | null;
   status: "pending" | "used" | "revoked";
+  canCopyLink: boolean;
 };
 
 type Props = {
@@ -48,6 +49,8 @@ export function AccountAdmin({ initialUsers, initialRegistrationEnabled, initial
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [createdUrl, setCreatedUrl] = useState<string | null>(null);
+  const [copyingInviteId, setCopyingInviteId] = useState<string | null>(null);
+  const [copiedInviteId, setCopiedInviteId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<Account | null>(null);
   const [deleteConfirmation, setDeleteConfirmation] = useState("");
 
@@ -89,6 +92,37 @@ export function AccountAdmin({ initialUsers, initialRegistrationEnabled, initial
   async function copyUrl() {
     if (!createdUrl) return;
     await navigator.clipboard.writeText(createdUrl).catch(() => undefined);
+  }
+
+  async function copyInviteLink(invite: Invite) {
+    if (!invite.canCopyLink || copyingInviteId) return;
+    setCopyingInviteId(invite.id);
+    setCopiedInviteId(null);
+    setError(null);
+    try {
+      const response = await fetch(`/api/admin/invites/${invite.id}/link`);
+      const body = (await response.json().catch(() => null)) as
+        | { url?: string; error?: { code?: string } }
+        | null;
+      if (!response.ok) {
+        setError(
+          body?.error?.code === "invite_link_unavailable"
+            ? t("copyUnavailable")
+            : t("copyFailed"),
+        );
+        return;
+      }
+      if (!body?.url) {
+        setError(t("copyFailed"));
+        return;
+      }
+      await navigator.clipboard.writeText(body.url);
+      setCopiedInviteId(invite.id);
+    } catch {
+      setError(t("copyFailed"));
+    } finally {
+      setCopyingInviteId(null);
+    }
   }
 
   async function revokeInvite(id: string) {
@@ -210,7 +244,7 @@ export function AccountAdmin({ initialUsers, initialRegistrationEnabled, initial
                 </thead>
                 <tbody>
                   {invites.map((invite) => (
-                    <tr key={invite.id} className="border-b last:border-0">
+                    <tr key={invite.id} className="border-b last:border-0" data-invite-id={invite.id}>
                       <td className="py-2 pr-3">{new Date(invite.createdAt).toLocaleDateString()}</td>
                       <td className="py-2 pr-3">
                         <Badge variant={invite.status === "pending" ? "success" : "secondary"}>
@@ -220,14 +254,33 @@ export function AccountAdmin({ initialUsers, initialRegistrationEnabled, initial
                       <td className="py-2 pr-3">{invite.usedByUsername ?? "—"}</td>
                       <td className="py-2 text-right">
                         {invite.status === "pending" ? (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => revokeInvite(invite.id)}
-                            disabled={pending === invite.id}
-                          >
-                            {t("revoke")}
-                          </Button>
+                          <div className="flex justify-end gap-2">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => copyInviteLink(invite)}
+                              disabled={!invite.canCopyLink || copyingInviteId === invite.id}
+                              title={invite.canCopyLink ? undefined : t("copyUnavailable")}
+                              aria-label={
+                                copiedInviteId === invite.id
+                                  ? t("copied")
+                                  : invite.canCopyLink
+                                    ? t("copyLink")
+                                    : t("copyUnavailable")
+                              }
+                              data-testid={`copy-invite-${invite.id}`}
+                            >
+                              {copiedInviteId === invite.id ? t("copied") : t("copyLink")}
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => revokeInvite(invite.id)}
+                              disabled={pending === invite.id}
+                            >
+                              {t("revoke")}
+                            </Button>
+                          </div>
                         ) : null}
                       </td>
                     </tr>

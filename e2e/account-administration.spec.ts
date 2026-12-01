@@ -55,7 +55,20 @@ test("super admin controls registration, invites, account status, and deletion",
   const inviteInput = page.locator("input[readonly]");
   await expect(inviteInput).toBeVisible();
   const inviteUrl = await inviteInput.inputValue();
-  const token = new URL(inviteUrl).searchParams.get("invite");
+
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.reload();
+  const pendingRow = page
+    .locator("tr[data-invite-id]")
+    .filter({ hasText: "Σε εκκρεμότητα" })
+    .first();
+  await expect(pendingRow).toBeVisible();
+  await pendingRow.getByRole("button", { name: "Αντιγραφή συνδέσμου" }).click();
+  await expect(pendingRow.getByRole("button", { name: "Αντιγράφηκε" })).toBeVisible();
+  const copiedInviteUrl = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copiedInviteUrl).toBe(inviteUrl);
+
+  const token = new URL(copiedInviteUrl).searchParams.get("invite");
   expect(token).toBeTruthy();
 
   const inviteeUsername = `invitee_${suffix}`;

@@ -21,6 +21,7 @@ let userRoute: typeof import("@/app/api/admin/users/[userId]/route");
 let registrationRoute: typeof import("@/app/api/admin/registration/route");
 let invitesRoute: typeof import("@/app/api/admin/invites/route");
 let inviteRoute: typeof import("@/app/api/admin/invites/[id]/route");
+let linkRoute: typeof import("@/app/api/admin/invites/[id]/link/route");
 let login: typeof import("@/app/api/auth/login/route").POST;
 let adminSession: typeof import("@/app/api/admin/session/route").GET;
 
@@ -65,6 +66,7 @@ beforeAll(async () => {
   registrationRoute = await import("@/app/api/admin/registration/route");
   invitesRoute = await import("@/app/api/admin/invites/route");
   inviteRoute = await import("@/app/api/admin/invites/[id]/route");
+  linkRoute = await import("@/app/api/admin/invites/[id]/link/route");
   login = (await import("@/app/api/auth/login/route")).POST;
   adminSession = (await import("@/app/api/admin/session/route")).GET;
 }, 180_000);
@@ -141,6 +143,95 @@ describe("account administration", () => {
       { params: Promise.resolve({ id: secondBody.invite.id }) },
     );
     expect(revoked.status).toBe(200);
+  });
+
+  it("copies the original pending invite link without exposing tokens in listings", async () => {
+    const created = await invitesRoute.POST(request("/api/admin/invites", { method: "POST" }, superAdminCookie));
+    expect(created.status).toBe(201);
+    const createdBody = (await created.json()) as {
+      invite: { id: string; canCopyLink: boolean };
+      url: string;
+    };
+    expect(createdBody.invite.canCopyLink).toBe(true);
+    const token = new URL(createdBody.url).searchParams.get("invite");
+    expect(token).toBeTruthy();
+
+    const raw = await prisma.registrationInvite.findUniqueOrThrow({
+      where: { id: createdBody.invite.id },
+      select: { tokenHash: true, tokenEncrypted: true },
+    });
+    expect(raw.tokenEncrypted).toBeTruthy();
+    expect(raw.tokenEncrypted).not.toBe(token);
+
+    const listed = await invitesRoute.GET(request("/api/admin/invites", {}, superAdminCookie));
+    const listedBody = (await listed.json()) as {
+      invites: Array<{ id: string; canCopyLink: boolean; tokenEncrypted?: string; url?: string }>;
+    };
+    const listedInvite = listedBody.invites.find((invite) => invite.id === createdBody.invite.id);
+    expect(listedInvite).toMatchObject({ canCopyLink: true });
+    expect(listedInvite?.tokenEncrypted).toBeUndefined();
+    expect(listedInvite?.url).toBeUndefined();
+    expect(JSON.stringify(listedBody)).not.toContain(token);
+
+    const copied = await linkRoute.GET(
+      request(`/api/admin/invites/${createdBody.invite.id}/link`, {}, superAdminCookie),
+      { params: Promise.resolve({ id: createdBody.invite.id }) },
+    );
+    expect(copied.status).toBe(200);
+    expect(((await copied.json()) as { url: string }).url).toBe(createdBody.url);
+
+    const stillPending = await prisma.registrationInvite.findUniqueOrThrow({
+      where: { id: createdBody.invite.id },
+    });
+    expect(stillPending.usedAt).toBeNull();
+    expect(stillPending.revokedAt).toBeNull();
+
+    const anonymous = await linkRoute.GET(
+      request(`/api/admin/invites/${createdBody.invite.id}/link`),
+      { params: Promise.resolve({ id: createdBody.invite.id }) },
+    );
+    expect(anonymous.status).toBe(401);
+
+    const regular = await linkRoute.GET(
+      request(`/api/admin/invites/${createdBody.invite.id}/link`, {}, regularCookie),
+      { params: Promise.resolve({ id: createdBody.invite.id }) },
+    );
+    expect(regular.status).toBe(403);
+
+    await prisma.registrationInvite.update({
+      where: { id: createdBody.invite.id },
+      data: { usedAt: new Date() },
+    });
+    const used = await linkRoute.GET(
+      request(`/api/admin/invites/${createdBody.invite.id}/link`, {}, superAdminCookie),
+      { params: Promise.resolve({ id: createdBody.invite.id }) },
+    );
+    expect(used.status).toBe(409);
+    expect(((await used.json()) as { error: { code: string } }).error.code).toBe("invite_not_pending");
+
+    const legacy = await prisma.registrationInvite.create({
+      data: { tokenHash: `legacy-${Date.now()}`, createdById: superAdminId },
+    });
+    const legacyCopy = await linkRoute.GET(
+      request(`/api/admin/invites/${legacy.id}/link`, {}, superAdminCookie),
+      { params: Promise.resolve({ id: legacy.id }) },
+    );
+    expect(legacyCopy.status).toBe(409);
+    expect(((await legacyCopy.json()) as { error: { code: string } }).error.code).toBe("invite_link_unavailable");
+
+    const tampered = await prisma.registrationInvite.create({
+      data: {
+        tokenHash: `tampered-${Date.now()}`,
+        tokenEncrypted: "v1.invalid.invalid.invalid",
+        createdById: superAdminId,
+      },
+    });
+    const tamperedCopy = await linkRoute.GET(
+      request(`/api/admin/invites/${tampered.id}/link`, {}, superAdminCookie),
+      { params: Promise.resolve({ id: tampered.id }) },
+    );
+    expect(tamperedCopy.status).toBe(409);
+    expect(((await tamperedCopy.json()) as { error: { code: string } }).error.code).toBe("invite_link_unavailable");
   });
 
   it("disables and re-enables an account, invalidating its session", async () => {

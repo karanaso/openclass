@@ -500,6 +500,10 @@
     "deletePrompt": "Type the username to confirm.",
     "cancel": "Cancel",
     "confirmDelete": "Delete permanently",
-    "error": "Something went wrong."
+    "error": "Something went wrong.",
+    "copyLink": "Copy link",
+    "copied": "Copied",
+    "copyFailed": "Could not copy the invite link.",
+    "copyUnavailable": "This invite predates link recovery. Revoke it and create a new invite."
   }
 }

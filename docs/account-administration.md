@@ -13,12 +13,16 @@ The super admin can disable public registration with the switch on the Users pag
 Invite links let one person register while public registration is closed:
 
 1. Select **Create invite** on the Users page.
-2. Copy the URL shown. It is displayed only once; the database stores only its hash.
-3. Send the URL to the person.
+2. Copy the URL shown and send it to the person.
+3. The invite stays **Pending** until it is used. Select **Copy link** on a pending row to copy the same URL again after a reload; copying does not rotate or consume the invite.
 4. The invite is consumed by the first successful account creation and cannot be reused.
 5. Select **Revoke** on a pending invite to invalidate it before it is used.
 
+The database stores a validation hash and an encrypted copy of each new invite token. The account list never includes the token or URL; the Copy link action fetches the original URL from a super-admin-only endpoint.
+
 Invite URLs open `/[locale]/login?invite=<token>`. A supplied invite is validated even when public registration is enabled, so a mistyped or already-used link never silently falls back to public registration. Invites do not expire automatically.
+
+Pending invites created before encrypted token recovery was added cannot be copied; revoke them and create a replacement. Already-sent URLs for those invites remain valid. Rotating `AUTH_SECRET` also makes older pending invites uncopyable, while already-sent links continue to validate through their stored hash.
 
 ## Account status
 
