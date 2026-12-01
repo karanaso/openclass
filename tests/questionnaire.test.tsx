@@ -18,6 +18,28 @@ const questions: StudentQuestion[] = [
   },
 ];
 
+const questionSet: StudentQuestion[] = [
+  ...questions,
+  {
+    id: "q2",
+    type: "MULTIPLE_CHOICE",
+    prompt: "Question two",
+    options: [
+      { id: "a", text: "Option A" },
+      { id: "b", text: "Option B" },
+    ],
+  },
+  {
+    id: "q3",
+    type: "MULTIPLE_CHOICE",
+    prompt: "Question three",
+    options: [
+      { id: "a", text: "Option A" },
+      { id: "b", text: "Option B" },
+    ],
+  },
+];
+
 function result(classSummary: QuestionnaireResult["classSummary"]): QuestionnaireResult {
   return {
     attemptId: "attempt-1",
@@ -48,6 +70,28 @@ function renderResult(classSummary: QuestionnaireResult["classSummary"]) {
   );
 }
 
+function renderQuestionnaire(items: StudentQuestion[] = questions) {
+  const fetchMock = vi.fn().mockResolvedValue({
+    ok: true,
+    json: async () => ({}),
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  render(
+    <NextIntlClientProvider locale="en" messages={en}>
+      <Questionnaire
+        token="token"
+        lessonId="lesson"
+        questions={items}
+        locale="en"
+        initialAnswers={{}}
+        existingResult={null}
+        canRetake={false}
+      />
+    </NextIntlClientProvider>,
+  );
+  return fetchMock;
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
 });
@@ -70,6 +114,7 @@ describe("questionnaire class summary", () => {
     });
 
     const panel = screen.getByTestId("quiz-class-summary");
+    expect(screen.getByTestId("assessment-stage")).toHaveClass("assessment-stage");
     expect(within(panel).getByText("Attempts: 4")).toBeInTheDocument();
     expect(within(panel).getByText("61%")).toBeInTheDocument();
     expect(within(panel).getByText("100%")).toBeInTheDocument();
@@ -87,6 +132,40 @@ describe("questionnaire class summary", () => {
   it("does not celebrate when loading an already-completed result", () => {
     renderResult(null);
     expect(screen.queryByTestId("quiz-celebration")).not.toBeInTheDocument();
+  });
+});
+
+describe("questionnaire selection and navigation", () => {
+  it("marks a chosen answer as selected and the current item as answered", () => {
+    renderQuestionnaire();
+
+    fireEvent.click(screen.getByTestId("quiz-option-a"));
+
+    const option = screen.getByTestId("quiz-option-a");
+    expect(option).toHaveAttribute("aria-pressed", "true");
+    expect(option).toHaveAttribute("data-state", "selected");
+    expect(option).toHaveTextContent(en.student.selected);
+    expect(screen.getByTestId("quiz-nav-1")).toHaveAttribute("data-answered", "true");
+    expect(screen.getByTestId("quiz-nav-1")).toHaveAttribute("aria-current", "step");
+  });
+
+  it("distinguishes current, answered, and unanswered navigator items", () => {
+    renderQuestionnaire(questionSet);
+
+    expect(screen.getByTestId("quiz-nav-1")).toHaveAttribute("aria-current", "step");
+    expect(screen.getByTestId("quiz-nav-2")).not.toHaveAttribute("aria-current");
+    expect(screen.getByTestId("quiz-nav-2")).toHaveAttribute("data-answered", "false");
+    expect(screen.getByTestId("quiz-nav-3")).toHaveAttribute("data-answered", "false");
+
+    fireEvent.click(screen.getByTestId("quiz-option-a"));
+    expect(screen.getByTestId("quiz-nav-1")).toHaveAttribute("data-answered", "true");
+    expect(screen.getByTestId("quiz-nav-1")).toHaveClass("stage-nav-item--current");
+
+    fireEvent.click(screen.getByTestId("quiz-nav-2"));
+    expect(screen.getByTestId("quiz-nav-2")).toHaveAttribute("aria-current", "step");
+    expect(screen.getByTestId("quiz-nav-1")).not.toHaveAttribute("aria-current");
+    expect(screen.getByTestId("quiz-nav-1")).toHaveClass("stage-nav-item--answered");
+    expect(screen.getByTestId("quiz-nav-3")).toHaveAttribute("data-answered", "false");
   });
 });
 

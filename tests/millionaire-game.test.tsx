@@ -7,6 +7,7 @@ import { MillionaireGame } from "@/components/student/millionaire-game";
 import en from "../messages/en.json";
 
 const navigation = vi.hoisted(() => ({ refresh: vi.fn() }));
+const motion = vi.hoisted(() => ({ reduceMotion: true }));
 const sound = vi.hoisted(() => ({
   toggleMute: vi.fn(),
   startAmbience: vi.fn(),
@@ -23,7 +24,7 @@ vi.mock("@/components/student/use-student-sound", () => ({
 }));
 
 vi.mock("framer-motion", () => ({
-  useReducedMotion: () => true,
+  useReducedMotion: () => motion.reduceMotion,
   motion: {
     div: ({ children, initial, animate, ...props }: { children?: ReactNode; initial?: unknown; animate?: unknown } & Record<string, unknown>) => {
       void initial;
@@ -76,6 +77,7 @@ async function startGame() {
 beforeEach(() => {
   fetchMock.mockReset();
   navigation.refresh.mockReset();
+  motion.reduceMotion = true;
   vi.stubGlobal("fetch", fetchMock);
 });
 
@@ -209,5 +211,88 @@ describe("millionaire game failures", () => {
     expect(screen.getByTestId("game-fifty")).toBeEnabled();
     expect(screen.getByTestId("game-audience")).toBeEnabled();
     expect(screen.getByTestId("game-question")).toHaveTextContent("Question one");
+  });
+
+  it("marks the chosen answer as selected while the answer request is pending", async () => {
+    let resolveAnswer: ((value: Response) => void) | undefined;
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(200, { state: activeState() }))
+      .mockImplementationOnce(
+        () =>
+          new Promise<Response>((resolve) => {
+            resolveAnswer = resolve;
+          }),
+      );
+    renderGame();
+    await startGame();
+
+    fireEvent.click(screen.getByTestId("game-option-a"));
+
+    await waitFor(() => expect(screen.getByTestId("game-option-a")).toHaveAttribute("data-state", "selected"));
+    expect(screen.getByTestId("game-option-a")).toHaveTextContent(en.student.selected);
+
+    resolveAnswer?.(jsonResponse(500, { error: { code: "internal_error" } }));
+
+    expect(await screen.findByText(en.student.gameUnexpected)).toBeInTheDocument();
+    expect(screen.getByTestId("game-option-a")).toHaveAttribute("data-state", "idle");
+  });
+
+  it("reveals the correct and chosen incorrect answers after the server responds", async () => {
+    motion.reduceMotion = false;
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(200, { state: activeState() }))
+      .mockResolvedValueOnce(
+        jsonResponse(200, {
+          result: {
+            isCorrect: false,
+            correctOptionId: "b",
+            explanation: "Option B is correct.",
+            sourcePage: 2,
+          },
+          state: activeState({
+            level: 1,
+            question: {
+              id: "q2",
+              type: "MULTIPLE_CHOICE",
+              prompt: "Question two",
+              options: [
+                { id: "a", text: "Option A" },
+                { id: "b", text: "Option B" },
+              ],
+            },
+          }),
+        }),
+      );
+    renderGame();
+    await startGame();
+
+    fireEvent.click(screen.getByTestId("game-option-a"));
+
+    const feedback = await screen.findByTestId("game-feedback");
+    expect(feedback).toHaveTextContent("Option B is correct.");
+    expect(screen.getByTestId("game-option-a")).toHaveAttribute("data-state", "incorrect");
+    expect(screen.getByTestId("game-option-a")).toHaveTextContent(en.student.incorrect);
+    expect(screen.getByTestId("game-option-b")).toHaveAttribute("data-state", "correct");
+    expect(screen.getByTestId("game-option-b")).toHaveTextContent(en.student.correct);
+
+    await waitFor(() => expect(screen.getByTestId("game-question")).toHaveTextContent("Question two"), {
+      timeout: 3_000,
+    });
+  });
+
+  it("marks spent lifelines and the current ladder level", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(200, {
+        state: activeState({ lifelines: { fiftyFifty: true, askAudience: false } }),
+      }),
+    );
+    renderGame();
+    await startGame();
+
+    expect(screen.getByTestId("game-fifty")).toHaveAttribute("data-state", "spent");
+    expect(screen.getByTestId("game-fifty")).toBeDisabled();
+    expect(screen.getByTestId("game-fifty")).toHaveAccessibleName(`${en.student.fiftyFifty} — ${en.student.used}`);
+    expect(screen.getByTestId("game-audience")).toHaveAttribute("data-state", "available");
+    expect(screen.getByTestId("game-ladder-current")).toHaveAttribute("aria-current", "step");
   });
 });

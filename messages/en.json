@@ -361,6 +361,8 @@
     "startQuiz": "Start quiz",
     "questionOf": "Question {current} of {total}",
     "score": "Score",
+    "selected": "Selected",
+    "used": "Used",
     "correct": "Correct!",
     "incorrect": "Incorrect",
     "explanation": "Explanation",

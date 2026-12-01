@@ -361,6 +361,8 @@
     "startQuiz": "Έναρξη αξιολόγησης",
     "questionOf": "Ερώτηση {current} από {total}",
     "score": "Σκορ",
+    "selected": "Επιλεγμένο",
+    "used": "Χρησιμοποιήθηκε",
     "correct": "Σωστό!",
     "incorrect": "Λάθος",
     "explanation": "Εξήγηση",

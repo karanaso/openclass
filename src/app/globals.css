@@ -24,6 +24,20 @@
     --radius: 0.75rem;
     --ambient-primary: 59 130 246;
     --ambient-accent: 250 204 21;
+    --assessment-surface: 213 48% 92%;
+    --assessment-surface-strong: 210 52% 97%;
+    --assessment-panel: 0 0% 100%;
+    --assessment-panel-strong: 210 60% 99%;
+    --assessment-line: 214 84% 56%;
+    --assessment-glow: 199 89% 55%;
+    --assessment-gold: 43 96% 56%;
+    --assessment-gold-ink: 35 92% 30%;
+    --assessment-on-gold: 35 92% 12%;
+    --assessment-text: 222 47% 11%;
+    --assessment-muted: 215 20% 38%;
+    --assessment-success: 160 84% 32%;
+    --assessment-danger: 0 72% 45%;
+    --assessment-highlight: 0.38;
     color-scheme: light;
   }
 
@@ -47,6 +61,20 @@
     --ring: 217 91% 65%;
     --ambient-primary: 59 130 246;
     --ambient-accent: 250 204 21;
+    --assessment-surface: 225 55% 6%;
+    --assessment-surface-strong: 222 48% 9%;
+    --assessment-panel: 223 47% 11%;
+    --assessment-panel-strong: 224 44% 14%;
+    --assessment-line: 199 89% 60%;
+    --assessment-glow: 217 91% 60%;
+    --assessment-gold: 43 96% 56%;
+    --assessment-gold-ink: 43 96% 64%;
+    --assessment-on-gold: 35 92% 12%;
+    --assessment-text: 210 40% 96%;
+    --assessment-muted: 215 20% 72%;
+    --assessment-success: 160 84% 50%;
+    --assessment-danger: 0 84% 68%;
+    --assessment-highlight: 0.08;
     color-scheme: dark;
   }
 
@@ -75,6 +103,332 @@
   .app-header {
     @apply sticky top-0 z-50 border-b bg-card/95 backdrop-blur-md;
     padding-top: env(safe-area-inset-top, 0px);
+  }
+
+  .assessment-stage {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    border-radius: 1.75rem;
+    border: 1px solid hsl(var(--assessment-line) / 0.34);
+    background:
+      radial-gradient(ellipse 120% 85% at 50% 118%, hsl(var(--assessment-glow) / 0.24), transparent 62%),
+      radial-gradient(ellipse 80% 55% at 50% -8%, hsl(var(--assessment-line) / 0.16), transparent 70%),
+      linear-gradient(155deg, hsl(var(--assessment-surface-strong)), hsl(var(--assessment-surface)));
+    box-shadow:
+      0 30px 90px -50px hsl(var(--assessment-glow) / 0.55),
+      inset 0 1px 0 hsl(0 0% 100% / var(--assessment-highlight));
+    color: hsl(var(--assessment-text));
+  }
+
+  .assessment-stage::before {
+    content: "";
+    position: absolute;
+    inset: auto -24% -38% -24%;
+    height: 88%;
+    pointer-events: none;
+    background:
+      radial-gradient(ellipse at 50% 100%, transparent 37%, hsl(var(--assessment-line) / 0.16) 37.6%, transparent 38.6%),
+      radial-gradient(ellipse at 50% 100%, transparent 47%, hsl(var(--assessment-line) / 0.12) 47.6%, transparent 48.6%),
+      radial-gradient(ellipse at 50% 100%, transparent 57%, hsl(var(--assessment-glow) / 0.12) 57.6%, transparent 58.6%),
+      radial-gradient(ellipse at 50% 100%, transparent 67%, hsl(var(--assessment-line) / 0.09) 67.6%, transparent 68.6%);
+    opacity: 0.95;
+  }
+
+  .assessment-stage::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background:
+      linear-gradient(112deg, transparent 12%, hsl(var(--assessment-glow) / 0.05) 13%, transparent 42%),
+      linear-gradient(248deg, transparent 18%, hsl(var(--assessment-line) / 0.045) 19%, transparent 48%),
+      radial-gradient(ellipse at 50% 0%, hsl(var(--assessment-line) / 0.08), transparent 55%);
+  }
+
+  .stage-panel {
+    border-radius: 1.25rem;
+    border: 1px solid hsl(var(--assessment-line) / 0.24);
+    background: linear-gradient(
+      180deg,
+      hsl(var(--assessment-panel-strong) / 0.94),
+      hsl(var(--assessment-panel) / 0.86)
+    );
+    box-shadow:
+      inset 0 1px 0 hsl(0 0% 100% / var(--assessment-highlight)),
+      0 18px 45px -35px hsl(var(--assessment-glow) / 0.5);
+    backdrop-filter: blur(14px);
+    color: hsl(var(--assessment-text));
+  }
+
+  .stage-eyebrow {
+    font-size: 0.65rem;
+    font-weight: 700;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: hsl(var(--assessment-muted));
+  }
+
+  .stage-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    border-radius: 999px;
+    border: 1px solid hsl(var(--assessment-line) / 0.32);
+    background: hsl(var(--assessment-panel-strong) / 0.72);
+    padding: 0.38rem 0.72rem;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    color: hsl(var(--assessment-text));
+    white-space: nowrap;
+    backdrop-filter: blur(10px);
+  }
+
+  .stage-gold-text {
+    color: hsl(var(--assessment-gold-ink));
+  }
+
+  .stage-progress {
+    height: 0.36rem;
+    overflow: hidden;
+    border-radius: 999px;
+    background: hsl(var(--assessment-line) / 0.16);
+  }
+
+  .stage-progress__bar {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: linear-gradient(90deg, hsl(var(--assessment-line)), hsl(var(--assessment-gold)));
+    box-shadow: 0 0 14px hsl(var(--assessment-glow) / 0.45);
+    transition: width 240ms ease;
+  }
+
+  .stage-answer {
+    --tile-edge: hsl(var(--assessment-line) / 0.4);
+    --tile-fill: hsl(var(--assessment-panel-strong) / 0.8);
+    --tile-fill-strong: hsl(var(--assessment-panel-strong) / 0.97);
+    position: relative;
+    display: block;
+    width: 100%;
+    clip-path: polygon(
+      0.7rem 0,
+      calc(100% - 0.7rem) 0,
+      100% 50%,
+      calc(100% - 0.7rem) 100%,
+      0.7rem 100%,
+      0 50%
+    );
+    background: var(--tile-edge);
+    padding: 1px;
+    text-align: left;
+    color: hsl(var(--assessment-text));
+    transition:
+      background-color 180ms ease,
+      filter 180ms ease,
+      transform 180ms ease;
+  }
+
+  .stage-answer:hover:not(:disabled),
+  .stage-answer:focus-visible {
+    --tile-edge: hsl(var(--assessment-line) / 0.92);
+    --tile-fill: var(--tile-fill-strong);
+    filter: drop-shadow(0 0 14px hsl(var(--assessment-glow) / 0.22));
+  }
+
+  .stage-answer:active:not(:disabled) {
+    transform: scale(0.995);
+  }
+
+  .stage-answer:disabled {
+    cursor: default;
+  }
+
+  .stage-answer__inner {
+    display: block;
+    width: 100%;
+    min-height: 3.8rem;
+    clip-path: inherit;
+    background: var(--tile-fill);
+    padding: 0.9rem 1.1rem;
+    transition: background-color 180ms ease;
+  }
+
+  .stage-answer:focus-visible .stage-answer__inner {
+    box-shadow: inset 0 0 0 2px hsl(var(--ring));
+  }
+
+  .stage-answer--selected {
+    --tile-edge: hsl(var(--assessment-gold) / 0.95);
+    --tile-fill: hsl(var(--assessment-gold) / 0.17);
+  }
+
+  .stage-answer--correct {
+    --tile-edge: hsl(var(--assessment-success) / 0.95);
+    --tile-fill: hsl(var(--assessment-success) / 0.15);
+  }
+
+  .stage-answer--incorrect {
+    --tile-edge: hsl(var(--assessment-danger) / 0.95);
+    --tile-fill: hsl(var(--assessment-danger) / 0.13);
+  }
+
+  .stage-answer--muted {
+    opacity: 0.56;
+  }
+
+  .stage-answer__badge {
+    display: grid;
+    flex: 0 0 auto;
+    place-items: center;
+    height: 1.9rem;
+    width: 1.9rem;
+    border-radius: 999px;
+    border: 1px solid hsl(var(--assessment-gold) / 0.5);
+    background: hsl(var(--assessment-gold) / 0.14);
+    color: hsl(var(--assessment-gold-ink));
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+  }
+
+  .stage-lifeline {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.45rem;
+    color: hsl(var(--assessment-muted));
+    font-size: 0.64rem;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    transition: color 180ms ease;
+  }
+
+  .stage-lifeline__circle {
+    display: grid;
+    place-items: center;
+    height: 3.4rem;
+    width: 3.4rem;
+    border-radius: 999px;
+    border: 1px solid hsl(var(--assessment-line) / 0.42);
+    background: radial-gradient(
+      circle at 35% 30%,
+      hsl(var(--assessment-line) / 0.16),
+      hsl(var(--assessment-panel) / 0.92) 70%
+    );
+    color: hsl(var(--assessment-text));
+    box-shadow:
+      inset 0 1px 0 hsl(0 0% 100% / var(--assessment-highlight)),
+      0 0 0 0 hsl(var(--assessment-glow) / 0);
+    transition:
+      border-color 180ms ease,
+      box-shadow 180ms ease,
+      opacity 180ms ease;
+  }
+
+  .stage-lifeline:hover:not(:disabled) .stage-lifeline__circle,
+  .stage-lifeline:focus-visible .stage-lifeline__circle {
+    border-color: hsl(var(--assessment-line) / 0.95);
+    box-shadow:
+      inset 0 1px 0 hsl(0 0% 100% / var(--assessment-highlight)),
+      0 0 26px hsl(var(--assessment-glow) / 0.26);
+  }
+
+  .stage-lifeline[data-state="spent"] {
+    text-decoration: line-through;
+    text-decoration-color: hsl(var(--assessment-muted) / 0.55);
+  }
+
+  .stage-lifeline[data-state="spent"] .stage-lifeline__circle {
+    border-style: dashed;
+    opacity: 0.5;
+  }
+
+  .stage-ladder__row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    border-radius: 0.55rem;
+    border: 1px solid transparent;
+    padding: 0.36rem 0.55rem;
+    color: hsl(var(--assessment-muted));
+    font-size: 0.72rem;
+    font-variant-numeric: tabular-nums;
+    transition:
+      border-color 180ms ease,
+      background-color 180ms ease,
+      color 180ms ease;
+  }
+
+  .stage-ladder__row[aria-current="step"] {
+    border-color: hsl(var(--assessment-gold) / 0.85);
+    background: linear-gradient(90deg, hsl(var(--assessment-gold)), hsl(var(--assessment-gold) / 0.78));
+    color: hsl(var(--assessment-on-gold));
+    font-weight: 800;
+    box-shadow: 0 0 22px hsl(var(--assessment-gold) / 0.2);
+  }
+
+  .stage-nav-item {
+    position: relative;
+    display: grid;
+    min-width: 2.2rem;
+    height: 2.2rem;
+    place-items: center;
+    border-radius: 0.65rem;
+    border: 1px solid hsl(var(--assessment-line) / 0.24);
+    background: hsl(var(--assessment-panel-strong) / 0.6);
+    color: hsl(var(--assessment-muted));
+    font-size: 0.72rem;
+    font-weight: 700;
+    transition:
+      border-color 180ms ease,
+      background-color 180ms ease,
+      color 180ms ease;
+  }
+
+  .stage-nav-item:hover {
+    border-color: hsl(var(--assessment-line) / 0.6);
+    color: hsl(var(--assessment-text));
+  }
+
+  .stage-nav-item--current {
+    border-color: hsl(var(--assessment-gold));
+    background: hsl(var(--assessment-gold));
+    color: hsl(var(--assessment-on-gold));
+    box-shadow: 0 0 16px hsl(var(--assessment-gold) / 0.26);
+  }
+
+  .stage-nav-item--answered {
+    border-color: hsl(var(--assessment-success) / 0.5);
+    background: hsl(var(--assessment-success) / 0.1);
+    color: hsl(var(--assessment-success));
+  }
+
+  .stage-nav-item__check {
+    position: absolute;
+    right: -0.28rem;
+    top: -0.28rem;
+    display: grid;
+    height: 0.9rem;
+    width: 0.9rem;
+    place-items: center;
+    border-radius: 999px;
+    background: hsl(var(--assessment-success));
+    color: hsl(0 0% 100%);
+  }
+
+  .stage-score-ring {
+    display: grid;
+    place-items: center;
+    border-radius: 999px;
+    border: 1px solid hsl(var(--assessment-line) / 0.42);
+    background: radial-gradient(circle at 50% 35%, hsl(var(--assessment-glow) / 0.24), hsl(var(--assessment-panel) / 0.85) 64%);
+    box-shadow:
+      inset 0 1px 0 hsl(0 0% 100% / var(--assessment-highlight)),
+      0 0 50px hsl(var(--assessment-glow) / 0.18);
   }
 }
 

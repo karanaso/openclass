@@ -1,6 +1,16 @@
 "use client";
 
-import { CheckCircle2, ChevronLeft, ChevronRight, Volume2, VolumeX, XCircle } from "lucide-react";
+import {
+  BarChart3,
+  Check,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Sparkles,
+  Volume2,
+  VolumeX,
+  XCircle,
+} from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert } from "@/components/ui/alert";
@@ -8,6 +18,13 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { QuizCelebration } from "@/components/student/quiz-celebration";
 import type { QuestionnaireResult, StudentQuestion } from "@/server/student/lesson-data";
+import { cn } from "@/lib/cn";
+import {
+  AssessmentAnswer,
+  AssessmentStage,
+  StagePanel,
+  type AssessmentAnswerTone,
+} from "./assessment-stage";
 import { BalloonCelebration } from "./balloon-celebration";
 import { useStudentSound } from "./use-student-sound";
 
@@ -112,115 +129,145 @@ export function Questionnaire({
     return (
       <div className="space-y-4" data-testid="quiz-result">
         <QuizCelebration active={celebrate} label={t("celebrationLabel")} />
-        <div className="rounded-2xl border bg-card p-6 text-center">
-          <p className="text-sm text-muted-foreground">{t("resultTitle")}</p>
-          <p className="mt-2 text-4xl font-black">
-            {result.score}/{result.maxScore}
-          </p>
-          <p className="mt-1 text-lg font-semibold">{result.percentage}%</p>
-          <Badge variant={result.passed ? "success" : "destructive"} className="mt-3">
-            {result.passed ? t("passed") : t("failed")}
-          </Badge>
-          {canRetake ? (
-            <div className="mt-4">
-              <Button variant="outline" onClick={retake}>
-                {t("startQuiz")}
-              </Button>
-            </div>
-          ) : null}
-        </div>
-
-        <div className="rounded-2xl border bg-card p-5" data-testid="quiz-class-summary">
-          <p className="font-semibold">{t("classComparison")}</p>
-          {classSummary ? (
-            <>
-              <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
-                <div className="rounded-xl bg-secondary/60 p-3">
-                  <p className="text-xs font-medium text-muted-foreground">{t("classAttempts", { count: classSummary.attempts })}</p>
-                </div>
-                <div className="rounded-xl bg-secondary/60 p-3">
-                  <p className="text-xs font-medium text-muted-foreground">{t("classAverage")}</p>
-                  <p className="text-xl font-bold">{classSummary.average}%</p>
-                </div>
-                <div className="rounded-xl bg-secondary/60 p-3">
-                  <p className="text-xs font-medium text-muted-foreground">{t("classHighest")}</p>
-                  <p className="text-xl font-bold">{classSummary.highest}%</p>
-                </div>
-                <div className="rounded-xl bg-secondary/60 p-3">
-                  <p className="text-xs font-medium text-muted-foreground">{t("classLowest")}</p>
-                  <p className="text-xl font-bold">{classSummary.lowest}%</p>
+        <AssessmentStage>
+          <div className="space-y-4">
+            <StagePanel className="p-6 text-center sm:p-8">
+              <div className="stage-score-ring mx-auto h-32 w-32">
+                <div className="text-center">
+                  <p className="text-3xl font-black tabular-nums tracking-tight">
+                    {result.score}/{result.maxScore}
+                  </p>
+                  <p className="mt-0.5 text-sm font-bold stage-gold-text">{result.percentage}%</p>
                 </div>
               </div>
-
-              <div className="mt-4">
-                <p className="text-xs font-medium text-muted-foreground">{t("classDistribution")}</p>
-                <div className="mt-2 space-y-1.5">
-                  {classSummary.distribution.map((item) => {
-                    const active = item.band === classSummary.currentBand;
-                    return (
-                      <div
-                        key={item.band}
-                        data-testid={`quiz-band-${item.band}`}
-                        data-active={active ? "true" : "false"}
-                        className={active ? "rounded-md ring-1 ring-primary/40" : undefined}
-                      >
-                        <div className="flex items-center justify-between px-1 text-xs">
-                          <span className={active ? "font-semibold text-primary" : "text-muted-foreground"}>
-                            {item.band}%
-                          </span>
-                          <span className={active ? "font-semibold text-primary" : "text-muted-foreground"}>{item.count}</span>
-                        </div>
-                        <div className="mt-0.5 h-2 rounded bg-secondary">
-                          <div
-                            className={`h-2 rounded ${active ? "bg-primary" : "bg-primary/40"}`}
-                            style={{ width: `${Math.round((item.count / maxBandCount) * 100)}%` }}
-                          />
-                        </div>
-                      </div>
-                    );
-                  })}
+              <p className="stage-eyebrow mt-5">{t("resultTitle")}</p>
+              <Badge
+                variant={result.passed ? "success" : "destructive"}
+                className="mt-3 rounded-full px-3 py-1"
+              >
+                {result.passed ? t("passed") : t("failed")}
+              </Badge>
+              {canRetake ? (
+                <div className="mt-4">
+                  <Button variant="outline" className="rounded-full bg-transparent" onClick={retake}>
+                    {t("startQuiz")}
+                  </Button>
                 </div>
-                <p className="mt-2 text-xs text-muted-foreground">
-                  {t("classYourBand", { band: classSummary.currentBand })}
-                </p>
-              </div>
-            </>
-          ) : (
-            <p className="mt-2 text-sm text-muted-foreground">{t("classNotEnough")}</p>
-          )}
-        </div>
+              ) : null}
+            </StagePanel>
 
-        <div className="space-y-3">
-          {result.feedback.map((item) => {
-            const prompt = questionById.get(item.questionId);
-            const selected = prompt?.options.find((option) => option.id === item.selectedOptionId);
-            const correct = prompt?.options.find((option) => option.id === item.correctOptionId);
-            return (
-              <div key={item.questionId} className="rounded-xl border bg-card p-4">
-                <div className="flex items-start gap-2">
-                  {item.isCorrect ? (
-                    <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden />
-                  ) : (
-                    <XCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-600 dark:text-red-400" aria-hidden />
-                  )}
-                  <div className="space-y-2">
-                    <p className="font-medium">{prompt?.prompt}</p>
-                    <p className="text-sm text-muted-foreground">
-                      {t("yourAnswer")}: {selected?.text ?? "—"}
-                    </p>
-                    {!item.isCorrect ? (
-                      <p className="text-sm text-emerald-700 dark:text-emerald-300">
-                        {t("correctAnswer")}: {correct?.text}
+            <StagePanel className="p-5" data-testid="quiz-class-summary">
+              <div className="flex items-center gap-2">
+                <BarChart3 className="h-4 w-4 stage-gold-text" aria-hidden />
+                <p className="font-semibold">{t("classComparison")}</p>
+              </div>
+              {classSummary ? (
+                <>
+                  <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    <div className="rounded-xl border border-border/60 bg-secondary/40 p-3">
+                      <p className="text-xs font-medium text-muted-foreground">
+                        {t("classAttempts", { count: classSummary.attempts })}
                       </p>
-                    ) : null}
-                    <p className="text-sm">{item.explanation}</p>
-                    <p className="text-xs text-muted-foreground">{t("sourcePage", { page: item.sourcePage })}</p>
+                    </div>
+                    <div className="rounded-xl border border-border/60 bg-secondary/40 p-3">
+                      <p className="text-xs font-medium text-muted-foreground">{t("classAverage")}</p>
+                      <p className="text-xl font-bold">{classSummary.average}%</p>
+                    </div>
+                    <div className="rounded-xl border border-border/60 bg-secondary/40 p-3">
+                      <p className="text-xs font-medium text-muted-foreground">{t("classHighest")}</p>
+                      <p className="text-xl font-bold">{classSummary.highest}%</p>
+                    </div>
+                    <div className="rounded-xl border border-border/60 bg-secondary/40 p-3">
+                      <p className="text-xs font-medium text-muted-foreground">{t("classLowest")}</p>
+                      <p className="text-xl font-bold">{classSummary.lowest}%</p>
+                    </div>
                   </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
+
+                  <div className="mt-4">
+                    <p className="text-xs font-medium text-muted-foreground">{t("classDistribution")}</p>
+                    <div className="mt-2 space-y-1.5">
+                      {classSummary.distribution.map((item) => {
+                        const active = item.band === classSummary.currentBand;
+                        return (
+                          <div
+                            key={item.band}
+                            data-testid={`quiz-band-${item.band}`}
+                            data-active={active ? "true" : "false"}
+                            className={active ? "rounded-md ring-1 ring-accent/60" : undefined}
+                          >
+                            <div className="flex items-center justify-between px-1 text-xs">
+                              <span className={active ? "font-semibold stage-gold-text" : "text-muted-foreground"}>
+                                {item.band}%
+                              </span>
+                              <span className={active ? "font-semibold stage-gold-text" : "text-muted-foreground"}>
+                                {item.count}
+                              </span>
+                            </div>
+                            <div className="mt-0.5 h-2 rounded bg-secondary">
+                              <div
+                                className={cn("h-2 rounded", active ? "bg-accent" : "bg-primary/40")}
+                                style={{ width: `${Math.round((item.count / maxBandCount) * 100)}%` }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      {t("classYourBand", { band: classSummary.currentBand })}
+                    </p>
+                  </div>
+                </>
+              ) : (
+                <p className="mt-2 text-sm text-muted-foreground">{t("classNotEnough")}</p>
+              )}
+            </StagePanel>
+
+            <div className="space-y-2.5">
+              <h3 className="stage-eyebrow px-1">{t("review")}</h3>
+              {result.feedback.map((item) => {
+                const prompt = questionById.get(item.questionId);
+                const selected = prompt?.options.find((option) => option.id === item.selectedOptionId);
+                const correct = prompt?.options.find((option) => option.id === item.correctOptionId);
+                return (
+                  <StagePanel key={item.questionId} className="p-4">
+                    <div className="flex items-start gap-3">
+                      <span
+                        className={cn(
+                          "mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-full border",
+                          item.isCorrect
+                            ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300"
+                            : "border-red-500/40 bg-red-500/10 text-red-600 dark:text-red-300",
+                        )}
+                      >
+                        {item.isCorrect ? (
+                          <CheckCircle2 className="h-4 w-4" aria-hidden />
+                        ) : (
+                          <XCircle className="h-4 w-4" aria-hidden />
+                        )}
+                      </span>
+                      <div className="min-w-0 space-y-1.5">
+                        <p className="font-medium leading-snug">{prompt?.prompt}</p>
+                        <p className="text-sm text-muted-foreground">
+                          {t("yourAnswer")}: {selected?.text ?? "—"}
+                        </p>
+                        {!item.isCorrect ? (
+                          <p className="text-sm text-emerald-700 dark:text-emerald-300">
+                            {t("correctAnswer")}: {correct?.text}
+                          </p>
+                        ) : null}
+                        <p className="text-sm leading-relaxed">{item.explanation}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {t("sourcePage", { page: item.sourcePage })}
+                        </p>
+                      </div>
+                    </div>
+                  </StagePanel>
+                );
+              })}
+            </div>
+          </div>
+        </AssessmentStage>
       </div>
     );
   }
@@ -234,93 +281,159 @@ export function Questionnaire({
     >
       <BalloonCelebration />
       {error ? <Alert variant="error">{error}</Alert> : null}
-      <div className="flex items-center justify-between text-sm text-muted-foreground">
-        <span>{t("questionOf", { current: current + 1, total: questions.length })}</span>
-        <div className="flex items-center gap-2">
-          <span>
-            {answeredCount}/{questions.length}
-          </span>
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={toggleMute}
-            aria-label={muted ? t("unmute") : t("mute")}
-            data-testid="quiz-mute"
-          >
-            {muted ? <VolumeX className="h-4 w-4" aria-hidden /> : <Volume2 className="h-4 w-4" aria-hidden />}
-          </Button>
-        </div>
-      </div>
+      <AssessmentStage>
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="stage-chip">
+                <Sparkles className="h-3.5 w-3.5 stage-gold-text" aria-hidden />
+                {t("questionOf", { current: current + 1, total: questions.length })}
+              </span>
+              <span className="stage-chip">
+                <CheckCircle2 className="h-3.5 w-3.5 stage-gold-text" aria-hidden />
+                {answeredCount}/{questions.length}
+              </span>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              className="rounded-full bg-transparent"
+              onClick={toggleMute}
+              aria-label={muted ? t("unmute") : t("mute")}
+              data-testid="quiz-mute"
+            >
+              {muted ? <VolumeX className="h-4 w-4" aria-hidden /> : <Volume2 className="h-4 w-4" aria-hidden />}
+            </Button>
+          </div>
 
-      <div className="rounded-2xl border bg-card p-6">
-        <p className="text-lg font-semibold" data-testid="quiz-question">
-          {question.prompt}
-        </p>
-        <div className="mt-5 grid gap-2">
-          {question.options.map((option) => {
-            const selected = answers[question.id] === option.id;
-            return (
-              <button
-                key={option.id}
-                type="button"
-                data-testid={`quiz-option-${option.id}`}
-                onClick={() => setAnswers((currentAnswers) => ({ ...currentAnswers, [question.id]: option.id }))}
-                className={`rounded-xl border px-4 py-3 text-left transition-colors ${
-                  selected ? "border-primary bg-primary/10" : "hover:bg-secondary"
-                }`}
+          <div
+            className="stage-progress"
+            role="progressbar"
+            aria-valuemin={1}
+            aria-valuemax={questions.length}
+            aria-valuenow={current + 1}
+            aria-label={t("questionOf", { current: current + 1, total: questions.length })}
+          >
+            <span
+              className="stage-progress__bar"
+              style={{ width: `${((current + 1) / questions.length) * 100}%` }}
+            />
+          </div>
+
+          <StagePanel className="p-5 sm:p-7">
+            <span className="mb-4 block h-1 w-12 rounded-full bg-accent" aria-hidden />
+            <p
+              className="text-xl font-semibold leading-snug sm:text-2xl"
+              data-testid="quiz-question"
+            >
+              {question.prompt}
+            </p>
+            <div className="mt-6 grid gap-2.5 sm:grid-cols-2">
+              {question.options.map((option) => {
+                const selected = answers[question.id] === option.id;
+                const tone: AssessmentAnswerTone = selected ? "selected" : "idle";
+                return (
+                  <AssessmentAnswer
+                    key={option.id}
+                    letter={option.id.toUpperCase()}
+                    tone={tone}
+                    aria-pressed={selected}
+                    data-testid={`quiz-option-${option.id}`}
+                    onClick={() =>
+                      setAnswers((currentAnswers) => ({ ...currentAnswers, [question.id]: option.id }))
+                    }
+                    trailing={
+                      selected ? (
+                        <span className="flex items-center gap-1 text-[0.65rem] font-bold stage-gold-text">
+                          <Check className="h-3.5 w-3.5" aria-hidden />
+                          {t("selected")}
+                        </span>
+                      ) : null
+                    }
+                  >
+                    <span className="block text-sm font-medium leading-snug sm:text-[0.95rem]">
+                      {option.text}
+                    </span>
+                  </AssessmentAnswer>
+                );
+              })}
+            </div>
+          </StagePanel>
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Button
+              variant="outline"
+              className="rounded-full bg-transparent"
+              disabled={current === 0}
+              onClick={() => setCurrent((value) => Math.max(0, value - 1))}
+            >
+              <ChevronLeft className="h-4 w-4" aria-hidden />
+              {tc("previous")}
+            </Button>
+            {current < questions.length - 1 ? (
+              <Button
+                className="rounded-full"
+                onClick={() => setCurrent((value) => Math.min(questions.length - 1, value + 1))}
               >
-                <span className="mr-3 inline-grid h-6 w-6 place-items-center rounded-full border text-xs font-bold">
-                  {option.id.toUpperCase()}
-                </span>
-                {option.text}
-              </button>
-            );
-          })}
+                {tc("next")}
+                <ChevronRight className="h-4 w-4" aria-hidden />
+              </Button>
+            ) : (
+              <Button
+                variant="accent"
+                className="rounded-full"
+                onClick={submit}
+                disabled={submitting}
+                data-testid="quiz-submit"
+              >
+                {submitting ? t("submitting") : t("submit")}
+              </Button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap gap-1.5" aria-label={t("review")}>
+            {questions.map((item, index) => {
+              const isCurrent = index === current;
+              const isAnswered = Boolean(answers[item.id]);
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setCurrent(index)}
+                  aria-current={isCurrent ? "step" : undefined}
+                  aria-label={`${index + 1}${isAnswered ? `, ${t("selected")}` : ""}`}
+                  data-testid={`quiz-nav-${index + 1}`}
+                  data-answered={isAnswered}
+                  className={cn(
+                    "stage-nav-item",
+                    isCurrent && "stage-nav-item--current",
+                    isAnswered && !isCurrent && "stage-nav-item--answered",
+                  )}
+                >
+                  {index + 1}
+                  {isAnswered ? (
+                    <span className="stage-nav-item__check">
+                      <Check className="h-2.5 w-2.5" aria-hidden />
+                    </span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+
+          {current === questions.length - 1 ? null : (
+            <Button
+              className="w-full rounded-full"
+              variant="accent"
+              onClick={submit}
+              disabled={submitting}
+              data-testid="quiz-submit"
+            >
+              {submitting ? t("submitting") : t("submit")}
+            </Button>
+          )}
         </div>
-      </div>
-
-      <div className="flex items-center justify-between gap-2">
-        <Button variant="outline" disabled={current === 0} onClick={() => setCurrent((value) => Math.max(0, value - 1))}>
-          <ChevronLeft className="h-4 w-4" aria-hidden />
-          {tc("previous")}
-        </Button>
-        {current < questions.length - 1 ? (
-          <Button onClick={() => setCurrent((value) => Math.min(questions.length - 1, value + 1))}>
-            {tc("next")}
-            <ChevronRight className="h-4 w-4" aria-hidden />
-          </Button>
-        ) : (
-          <Button variant="accent" onClick={submit} disabled={submitting} data-testid="quiz-submit">
-            {submitting ? t("submitting") : t("submit")}
-          </Button>
-        )}
-      </div>
-
-      <div className="flex flex-wrap gap-1" aria-label={t("review")}>
-        {questions.map((item, index) => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => setCurrent(index)}
-            className={`h-8 w-8 rounded-md border text-xs font-semibold ${
-              index === current
-                ? "border-primary bg-primary text-primary-foreground"
-                : answers[item.id]
-                  ? "border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-200"
-                  : "bg-card"
-            }`}
-            aria-label={`${index + 1}`}
-          >
-            {index + 1}
-          </button>
-        ))}
-      </div>
-
-      {current === questions.length - 1 ? null : (
-        <Button className="w-full" variant="accent" onClick={submit} disabled={submitting} data-testid="quiz-submit">
-          {submitting ? t("submitting") : t("submit")}
-        </Button>
-      )}
+      </AssessmentStage>
     </div>
   );
 }

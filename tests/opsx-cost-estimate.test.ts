@@ -133,7 +133,7 @@ describe("opsx-cost estimate", () => {
     const root = tempRoot();
     const ticket = writeTicket(root);
 
-    const output = run(["estimate", ticket, "--tasks", "3"]);
+    const output = run(["estimate", ticket, "--tasks", "3"], { cwd: root });
 
     expect(output).toContain("estimate $0.15");
     expect(output).toContain("for 3 tasks");
