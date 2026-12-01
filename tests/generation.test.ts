@@ -10,7 +10,6 @@ import {
   PROMPT_VERSION,
   buildPrompt,
   buildResourceSuggestionPrompt,
-  buildRubricPrompt,
   buildTopicsPrompt,
   chunkPages,
   renderPageText,
@@ -20,7 +19,6 @@ import {
   cardsArtifactSchema,
   questionsArtifactSchema,
   resourceSuggestionsArtifactSchema,
-  rubricArtifactSchema,
   topicsArtifactSchema,
   type ContentCounts,
   type PromptPage,
@@ -98,19 +96,6 @@ describe("topic and resource suggestion schemas", () => {
   });
 });
 
-describe("rubric schema", () => {
-  it("accepts a permissive rubric and rejects a malformed payload", () => {
-    const payload = {
-      criteria: [
-        { id: "c1", title: { el: "Κριτήριο", en: "Criterion" }, description: { el: "Περιγραφή", en: "Description" } },
-      ],
-      levels: [{ id: "l1", label: { el: "Επίπεδο", en: "Level" }, description: { el: "Περιγραφή", en: "Description" } }],
-    };
-    expect(rubricArtifactSchema.parse(payload).criteria).toHaveLength(1);
-    expect(() => rubricArtifactSchema.parse({ criteria: "bad", levels: [] })).toThrow();
-  });
-});
-
 describe("mock provider topics and suggestions", () => {
   it("produces repeatable bilingual topics and satisfies the provider interface", async () => {
     const provider: ContentProvider = new MockContentProvider();
@@ -120,29 +105,6 @@ describe("mock provider topics and suggestions", () => {
     expect(first.items.el).toEqual(first.items.en);
     expect(first.items.el.length).toBeGreaterThan(0);
     expect(first.items.el.every((topic) => topic.length > 0 && topic.length <= 40)).toBe(true);
-  });
-
-  it("produces a deterministic rubric with valid criteria and levels", async () => {
-    const provider = new MockContentProvider();
-    const first = await provider.rubric({
-      pages,
-      sourceLocale: "en",
-      title: "Biology",
-      topics: { el: ["Φωτοσύνθεση"], en: ["Photosynthesis"] },
-      questions: ["What does photosynthesis produce?"],
-    });
-    const second = await provider.rubric({
-      pages,
-      sourceLocale: "en",
-      title: "Biology",
-      topics: { el: ["Φωτοσύνθεση"], en: ["Photosynthesis"] },
-      questions: ["What does photosynthesis produce?"],
-    });
-    expect(first.items).toEqual(second.items);
-    expect(first.items.criteria.length).toBeGreaterThanOrEqual(3);
-    expect(first.items.levels.length).toBeGreaterThanOrEqual(3);
-    expect(first.items.criteria[0].title).toHaveProperty("el");
-    expect(first.items.levels[0].label).toHaveProperty("en");
   });
 
   it("produces parseable game and video suggestions", async () => {
@@ -293,23 +255,6 @@ describe("prompt building", () => {
     expect(prompt.user).toContain("[Page 1]");
     expect(prompt.user).toContain("student data");
     expect(prompt.system).toContain("Never invent YouTube");
-  });
-
-  it("builds an assessment-aligned bilingual rubric prompt", () => {
-    const prompt = buildRubricPrompt({
-      title: "Photosynthesis",
-      pages,
-      sourceLocale: "en",
-      topics: { el: ["Φωτοσύνθεση"], en: ["Photosynthesis"] },
-      questions: ["What does photosynthesis produce?"],
-    });
-    expect(prompt.user).toContain("3-6");
-    expect(prompt.user).toContain("3-4");
-    expect(prompt.user).toContain("What does photosynthesis produce?");
-    expect(prompt.user).toContain("Φωτοσύνθεση");
-    expect(prompt.user).toContain("[Page 1]");
-    expect(prompt.system).toContain("Never include student data");
-    expect(prompt.promptVersion).toBe(PROMPT_VERSION);
   });
 
   it("samples topic pages within the character budget without dropping pages", () => {

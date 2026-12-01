@@ -7,6 +7,7 @@ import { SignJWT } from "jose";
 import type { PrismaClient, User } from "@prisma/client";
 import { startTestInfra, type TestInfra } from "./helpers/infra";
 import { resetEnvCache } from "@/lib/env";
+import type { MemoryState } from "@/server/student/games/state";
 import { getStorage, resetStorage } from "@/server/storage";
 
 let infra: TestInfra;
@@ -146,6 +147,52 @@ async function createLessonFixture(options: { includeEnglish?: boolean } = {}) {
   }
 
   return { classroom, lesson };
+}
+
+async function addGameQuestions(lessonId: string, count: number) {
+  const existing = await prisma.question.count({ where: { lessonId, mode: "GAME" } });
+  for (let index = 0; index < count; index += 1) {
+    const suffix = `${Date.now()}-${index}-${Math.random().toString(36).slice(2)}`;
+    const options = ["a", "b", "c", "d"].map((id) => ({ id, text: `extra option ${id} ${suffix}` }));
+    await prisma.question.create({
+      data: {
+        lessonId,
+        mode: "GAME",
+        itemKey: `extra-game-${suffix}`,
+        position: existing + index,
+        type: "MULTIPLE_CHOICE",
+        correctOptionId: "a",
+        sourcePage: 1,
+        translations: {
+          create: [
+            { locale: "el", prompt: `Extra ερώτηση ${suffix}`, options, explanation: `Extra εξήγηση ${suffix}` },
+            { locale: "en", prompt: `Extra question ${suffix}`, options, explanation: `Extra explanation ${suffix}` },
+          ],
+        },
+      },
+    });
+  }
+}
+
+async function addCards(lessonId: string, count: number) {
+  const existing = await prisma.card.count({ where: { lessonId } });
+  for (let index = 0; index < count; index += 1) {
+    const suffix = `${Date.now()}-${index}-${Math.random().toString(36).slice(2)}`;
+    await prisma.card.create({
+      data: {
+        lessonId,
+        itemKey: `extra-card-${suffix}`,
+        position: existing + index,
+        sourcePage: 1,
+        translations: {
+          create: [
+            { locale: "el", prompt: `Extra κάρτα ${suffix}`, answer: `Extra απάντηση ${suffix}` },
+            { locale: "en", prompt: `Extra card ${suffix}`, answer: `Extra answer ${suffix}` },
+          ],
+        },
+      },
+    });
+  }
 }
 
 describe("lesson source document", () => {
@@ -809,9 +856,10 @@ describe("millionaire game", () => {
     });
     expect(correct.result.isCorrect).toBe(true);
     expect(correct.state.status).toBe("ACTIVE");
-    expect(correct.state.score).toBe(1);
+    const correctState = correct.state as Extract<typeof correct.state, { status: "ACTIVE" }>;
+    expect(correctState.score).toBe(1);
 
-    const second = (correct.state as Extract<typeof correct.state, { status: "ACTIVE" }>).question!;
+    const second = correctState.question!;
     const wrong = await game.answerGame({
       attemptId: started.attemptId,
       lessonId: lesson.id,
@@ -850,6 +898,466 @@ describe("millionaire game", () => {
     });
     expect(restarted.attemptId).not.toBe(started.attemptId);
     expect((await prisma.attempt.findUniqueOrThrow({ where: { id: started.attemptId } })).gameStatus).toBe("ENDED");
+  });
+});
+
+describe("speed round", () => {
+  it("awards more points to earlier correct answers and never exposes answer keys", async () => {
+    const { lesson } = await createLessonFixture();
+    const fast = await game.startGame({
+      lessonId: lesson.id,
+      studentName: "Fast",
+      normalizedStudentName: "fast",
+      studentSchool: "Test School",
+      locale: "en",
+      kind: "SPEED_ROUND",
+    });
+    expect(fast.kind).toBe("SPEED_ROUND");
+    expect(fast.status).toBe("ACTIVE");
+    const activeJson = JSON.stringify(fast);
+    expect(activeJson).not.toContain("correctOptionId");
+    expect(activeJson).not.toContain("explanation");
+
+    const fastQuestion = (fast as Extract<typeof fast, { status: "ACTIVE" }>).question!;
+    await prisma.attempt.update({
+      where: { id: fast.attemptId },
+      data: {
+        state: {
+          questionStartedAt: new Date().toISOString(),
+          deadlineAt: new Date(Date.now() + 14_000).toISOString(),
+        },
+      },
+    });
+    const fastAnswer = (await game.answerGame({
+      attemptId: fast.attemptId,
+      lessonId: lesson.id,
+      normalizedStudentName: "fast",
+      questionId: fastQuestion.id,
+      optionId: "a",
+      locale: "en",
+    })) as any;
+    expect(fastAnswer.result.isCorrect).toBe(true);
+    expect(fastAnswer.result.points).toBeGreaterThan(100);
+
+    const slow = await game.startGame({
+      lessonId: lesson.id,
+      studentName: "Slow",
+      normalizedStudentName: "slow",
+      studentSchool: "Test School",
+      locale: "en",
+      kind: "SPEED_ROUND",
+    });
+    const slowQuestion = (slow as Extract<typeof slow, { status: "ACTIVE" }>).question!;
+    await prisma.attempt.update({
+      where: { id: slow.attemptId },
+      data: {
+        state: {
+          questionStartedAt: new Date().toISOString(),
+          deadlineAt: new Date(Date.now() + 1_000).toISOString(),
+        },
+      },
+    });
+    const slowAnswer = (await game.answerGame({
+      attemptId: slow.attemptId,
+      lessonId: lesson.id,
+      normalizedStudentName: "slow",
+      questionId: slowQuestion.id,
+      optionId: "a",
+      locale: "en",
+    })) as any;
+    expect(slowAnswer.result.points).toBeLessThan(fastAnswer.result.points);
+  });
+
+  it("ends on a missed deadline and does not store a late answer", async () => {
+    const { lesson } = await createLessonFixture();
+    const started = await game.startGame({
+      lessonId: lesson.id,
+      studentName: "Late",
+      normalizedStudentName: "late",
+      studentSchool: "Test School",
+      locale: "en",
+      kind: "SPEED_ROUND",
+    });
+    const question = (started as Extract<typeof started, { status: "ACTIVE" }>).question!;
+    await prisma.attempt.update({
+      where: { id: started.attemptId },
+      data: {
+        state: {
+          questionStartedAt: new Date(Date.now() - 20_000).toISOString(),
+          deadlineAt: new Date(Date.now() - 5_000).toISOString(),
+        },
+      },
+    });
+
+    const late = await game.answerGame({
+      attemptId: started.attemptId,
+      lessonId: lesson.id,
+      normalizedStudentName: "late",
+      questionId: question.id,
+      optionId: "a",
+      locale: "en",
+    });
+    expect((late.result as { timedOut?: boolean }).timedOut).toBe(true);
+    expect(late.state.status).toBe("ENDED");
+    expect(await prisma.attemptAnswer.count({ where: { attemptId: started.attemptId } })).toBe(0);
+  });
+
+  it("rejects a duplicate answer without changing the score", async () => {
+    const { lesson } = await createLessonFixture();
+    const started = await game.startGame({
+      lessonId: lesson.id,
+      studentName: "Double",
+      normalizedStudentName: "double",
+      studentSchool: "Test School",
+      locale: "en",
+      kind: "SPEED_ROUND",
+    });
+    const question = (started as Extract<typeof started, { status: "ACTIVE" }>).question!;
+    await prisma.attemptAnswer.create({
+      data: {
+        attemptId: started.attemptId,
+        questionId: question.id,
+        selectedOptionId: "b",
+        isCorrect: false,
+      },
+    });
+
+    await expect(
+      game.answerGame({
+        attemptId: started.attemptId,
+        lessonId: lesson.id,
+        normalizedStudentName: "double",
+        questionId: question.id,
+        optionId: "a",
+        locale: "en",
+      }),
+    ).rejects.toMatchObject({ code: "already_answered" });
+    expect((await prisma.attempt.findUniqueOrThrow({ where: { id: started.attemptId } })).score).toBe(0);
+  });
+});
+
+describe("survival game", () => {
+  it("tracks lives and streaks, then ends at zero lives", async () => {
+    const { lesson } = await createLessonFixture();
+    await addGameQuestions(lesson.id, 3);
+    const started = await game.startGame({
+      lessonId: lesson.id,
+      studentName: "Survivor",
+      normalizedStudentName: "survivor",
+      studentSchool: "Test School",
+      locale: "en",
+      kind: "SURVIVAL",
+    });
+    expect(started.kind).toBe("SURVIVAL");
+    expect(started.status).toBe("ACTIVE");
+    expect(started.lives).toBe(3);
+    expect(started.streak).toBe(0);
+    expect(JSON.stringify(started)).not.toContain("correctOptionId");
+
+    const order = (await prisma.attempt.findUniqueOrThrow({ where: { id: started.attemptId } })).questionOrder;
+    const resumed = await game.startGame({
+      lessonId: lesson.id,
+      studentName: "Survivor",
+      normalizedStudentName: "survivor",
+      studentSchool: "Test School",
+      locale: "en",
+      kind: "SURVIVAL",
+    });
+    expect(resumed.attemptId).toBe(started.attemptId);
+    expect((await prisma.attempt.findUniqueOrThrow({ where: { id: resumed.attemptId } })).questionOrder).toEqual(order);
+
+    let state: any = started;
+    const firstQuestion = (state as Extract<typeof started, { status: "ACTIVE" }>).question!;
+    const correct = await game.answerGame({
+      attemptId: started.attemptId,
+      lessonId: lesson.id,
+      normalizedStudentName: "survivor",
+      questionId: firstQuestion.id,
+      optionId: "a",
+      locale: "en",
+    });
+    state = correct.state;
+    expect((state as Extract<typeof started, { status: "ACTIVE" }>).score).toBe(1);
+    expect((state as Extract<typeof started, { status: "ACTIVE" }>).streak).toBe(1);
+    expect((state as Extract<typeof started, { status: "ACTIVE" }>).bestStreak).toBe(1);
+
+    for (let index = 0; index < 3; index += 1) {
+      const active = state as Extract<typeof started, { status: "ACTIVE" }>;
+      const question = active.question!;
+      const wrong = await game.answerGame({
+        attemptId: started.attemptId,
+        lessonId: lesson.id,
+        normalizedStudentName: "survivor",
+        questionId: question.id,
+        optionId: "b",
+        locale: "en",
+      });
+      state = wrong.state;
+    }
+
+    expect(state.status).toBe("ENDED");
+    expect(state.lives).toBe(0);
+    expect(state.bestStreak).toBe(1);
+    expect(state.review.length).toBeGreaterThan(0);
+  });
+
+  it("completes when the question bank is exhausted", async () => {
+    const { lesson } = await createLessonFixture();
+    await addGameQuestions(lesson.id, 3);
+    let state: any = await game.startGame({
+      lessonId: lesson.id,
+      studentName: "Exhaust",
+      normalizedStudentName: "exhaust",
+      studentSchool: "Test School",
+      locale: "en",
+      kind: "SURVIVAL",
+    });
+
+    for (let index = 0; index < 5 && state.status === "ACTIVE"; index += 1) {
+      const active = state as Extract<typeof state, { status: "ACTIVE" }>;
+      const answer = await game.answerGame({
+        attemptId: state.attemptId,
+        lessonId: lesson.id,
+        normalizedStudentName: "exhaust",
+        questionId: active.question!.id,
+        optionId: "a",
+        locale: "en",
+      });
+      state = answer.state as typeof state;
+    }
+
+    expect(state.status).toBe("COMPLETED");
+    expect((state as Extract<typeof state, { status: "COMPLETED" }>).percentage).toBe(100);
+  });
+
+  it("rejects Millionaire lifelines", async () => {
+    const { lesson } = await createLessonFixture();
+    const started = await game.startGame({
+      lessonId: lesson.id,
+      studentName: "NoLife",
+      normalizedStudentName: "nolife",
+      studentSchool: "Test School",
+      locale: "en",
+      kind: "SURVIVAL",
+    });
+
+    await expect(
+      game.consumeLifeline({
+        attemptId: started.attemptId,
+        lessonId: lesson.id,
+        normalizedStudentName: "nolife",
+        lifeline: "fiftyFifty",
+        locale: "en",
+      }),
+    ).rejects.toMatchObject({ code: "invalid_action" });
+  });
+});
+
+describe("memory match", () => {
+  it("matches pairs, counts moves, resumes, and completes as practice", async () => {
+    const { lesson } = await createLessonFixture();
+    await addCards(lesson.id, 2);
+    const started: any = await game.startGame({
+      lessonId: lesson.id,
+      studentName: "Memory",
+      normalizedStudentName: "memory",
+      studentSchool: "Test School",
+      locale: "en",
+      kind: "MEMORY_MATCH",
+    });
+    expect(started.kind).toBe("MEMORY_MATCH");
+    expect(started.status).toBe("ACTIVE");
+    expect(started.pairs).toBe(4);
+    expect(started.tiles).toHaveLength(8);
+    expect(JSON.stringify(started)).not.toContain("cardId");
+
+    const initial = await prisma.attempt.findUniqueOrThrow({ where: { id: started.attemptId } });
+    const initialState = initial.state as unknown as MemoryState;
+    const pair = initialState.tiles.filter((tile) => tile.cardId === initialState.tiles[0].cardId);
+    const matched: any = await game.flipMemoryTiles({
+      attemptId: started.attemptId,
+      lessonId: lesson.id,
+      normalizedStudentName: "memory",
+      tileIds: [pair[0].id, pair[1].id],
+      turnId: "turn-1",
+      locale: "en",
+    });
+    expect(matched.result.match).toBe(true);
+    expect(matched.result.moves).toBe(1);
+    expect(matched.state.status).toBe("ACTIVE");
+    expect(matched.state.matchedCount).toBe(1);
+
+    const repeated = await game.flipMemoryTiles({
+      attemptId: started.attemptId,
+      lessonId: lesson.id,
+      normalizedStudentName: "memory",
+      tileIds: [pair[0].id, pair[1].id],
+      turnId: "turn-1",
+      locale: "en",
+    });
+    expect((repeated.result as { repeated?: boolean }).repeated).toBe(true);
+    expect((await prisma.attempt.findUniqueOrThrow({ where: { id: started.attemptId } })).state).toMatchObject({
+      moves: 1,
+    });
+
+    const afterFirst = await prisma.attempt.findUniqueOrThrow({ where: { id: started.attemptId } });
+    const stateAfterFirst = afterFirst.state as unknown as MemoryState;
+    const unmatched = stateAfterFirst.tiles.filter((tile) => !stateAfterFirst.matchedTileIds.includes(tile.id));
+    const mismatch = unmatched.find((tile) => tile.cardId !== unmatched[0].cardId)!;
+    const mismatched: any = await game.flipMemoryTiles({
+      attemptId: started.attemptId,
+      lessonId: lesson.id,
+      normalizedStudentName: "memory",
+      tileIds: [unmatched[0].id, mismatch.id],
+      turnId: "turn-2",
+      locale: "en",
+    });
+    expect(mismatched.result.match).toBe(false);
+    expect(mismatched.result.moves).toBe(2);
+
+    await expect(
+      game.flipMemoryTiles({
+        attemptId: started.attemptId,
+        lessonId: lesson.id,
+        normalizedStudentName: "memory",
+        tileIds: [unmatched[0].id, unmatched[0].id],
+        turnId: "turn-invalid",
+        locale: "en",
+      }),
+    ).rejects.toMatchObject({ code: "invalid_turn" });
+
+    const resumed: any = await game.startGame({
+      lessonId: lesson.id,
+      studentName: "Memory",
+      normalizedStudentName: "memory",
+      studentSchool: "Test School",
+      locale: "en",
+      kind: "MEMORY_MATCH",
+    });
+    expect(resumed.attemptId).toBe(started.attemptId);
+    expect(resumed.matchedCount).toBe(1);
+
+    let state: any = resumed;
+    let turn = 3;
+    while (state.status === "ACTIVE") {
+      const current = await prisma.attempt.findUniqueOrThrow({ where: { id: started.attemptId } });
+      const currentState = current.state as unknown as MemoryState;
+      const available = currentState.tiles.filter((tile) => !currentState.matchedTileIds.includes(tile.id));
+      const first = available[0];
+      const second = available.find((tile) => tile.cardId === first.cardId && tile.id !== first.id)!;
+      const flipped: any = await game.flipMemoryTiles({
+        attemptId: started.attemptId,
+        lessonId: lesson.id,
+        normalizedStudentName: "memory",
+        tileIds: [first.id, second.id],
+        turnId: `turn-${turn}`,
+        locale: "en",
+      });
+      state = flipped.state;
+      turn += 1;
+    }
+
+    expect(state.status).toBe("COMPLETED");
+    expect(state.percentage).toBe(100);
+    expect(state.practice).toBe(true);
+    expect(JSON.stringify(state)).not.toContain("cardId");
+
+    const replay = await game.startGame({
+      lessonId: lesson.id,
+      studentName: "Memory",
+      normalizedStudentName: "memory",
+      studentSchool: "Test School",
+      locale: "en",
+      kind: "MEMORY_MATCH",
+    });
+    expect(replay.attemptId).not.toBe(started.attemptId);
+  });
+
+  it("ends a board whose selected card was removed", async () => {
+    const { lesson } = await createLessonFixture();
+    await addCards(lesson.id, 2);
+    const started = await game.startGame({
+      lessonId: lesson.id,
+      studentName: "Deleted",
+      normalizedStudentName: "deleted",
+      studentSchool: "Test School",
+      locale: "en",
+      kind: "MEMORY_MATCH",
+    });
+    const attempt = await prisma.attempt.findUniqueOrThrow({ where: { id: started.attemptId } });
+    const state = attempt.state as unknown as MemoryState;
+    await prisma.card.delete({ where: { id: state.tiles[0].cardId } });
+
+    const ended = await game.getGameState(started.attemptId, "deleted", lesson.id, "en");
+    expect(ended.status).toBe("ENDED");
+    expect((ended as { reason?: string }).reason).toBe("content_changed");
+  });
+});
+
+describe("arcade session isolation", () => {
+  it("keeps game kinds independent, enforces ownership, and expires each kind", async () => {
+    const { lesson } = await createLessonFixture();
+    const millionaire = await game.startGame({
+      lessonId: lesson.id,
+      studentName: "Both",
+      normalizedStudentName: "both",
+      studentSchool: "Test School",
+      locale: "en",
+    });
+    const survival = await game.startGame({
+      lessonId: lesson.id,
+      studentName: "Both",
+      normalizedStudentName: "both",
+      studentSchool: "Test School",
+      locale: "en",
+      kind: "SURVIVAL",
+    });
+    expect(survival.attemptId).not.toBe(millionaire.attemptId);
+
+    await expect(game.getGameState(millionaire.attemptId, "someone-else", lesson.id, "en")).rejects.toMatchObject({
+      code: "not_found",
+    });
+    await expect(
+      game.flipMemoryTiles({
+        attemptId: survival.attemptId,
+        lessonId: lesson.id,
+        normalizedStudentName: "both",
+        tileIds: ["a", "b"],
+        turnId: "turn",
+        locale: "en",
+      }),
+    ).rejects.toMatchObject({ code: "invalid_action" });
+
+    await prisma.attempt.update({
+      where: { id: survival.attemptId },
+      data: { lastActivityAt: new Date(Date.now() - 5 * 60 * 60 * 1000) },
+    });
+    const restarted = await game.startGame({
+      lessonId: lesson.id,
+      studentName: "Both",
+      normalizedStudentName: "both",
+      studentSchool: "Test School",
+      locale: "en",
+      kind: "SURVIVAL",
+    });
+    expect(restarted.attemptId).not.toBe(survival.attemptId);
+    expect((await prisma.attempt.findUniqueOrThrow({ where: { id: survival.attemptId } })).gameStatus).toBe("ENDED");
+    expect((await prisma.attempt.findUniqueOrThrow({ where: { id: millionaire.attemptId } })).gameStatus).toBe("ACTIVE");
+  });
+
+  it("rejects Memory Match without enough cards", async () => {
+    const { lesson } = await createLessonFixture();
+    await prisma.card.deleteMany({ where: { lessonId: lesson.id } });
+    await expect(
+      game.startGame({
+        lessonId: lesson.id,
+        studentName: "NoCards",
+        normalizedStudentName: "nocards",
+        studentSchool: "Test School",
+        locale: "en",
+        kind: "MEMORY_MATCH",
+      }),
+    ).rejects.toMatchObject({ code: "no_cards" });
   });
 });
 
@@ -978,51 +1486,6 @@ describe("student content", () => {
     expect(serialized).not.toContain("fingerprint");
     expect(serialized).not.toContain("SUGGESTED");
     expect(serialized).not.toContain("DISMISSED");
-  });
-
-  it("localizes the rubric and omits it when the lesson has none", async () => {
-    const { lesson } = await createLessonFixture();
-    const rubric = {
-      criteria: [1, 2, 3].map((index) => ({
-        id: `criterion-${index}`,
-        title: { el: `Κριτήριο ${index}`, en: `Criterion ${index}` },
-        description: { el: `Περιγραφή ${index}`, en: `Description ${index}` },
-      })),
-      levels: [1, 2, 3].map((index) => ({
-        id: `level-${index}`,
-        label: { el: `Επίπεδο ${index}`, en: `Level ${index}` },
-        description: { el: `Επίπεδο περιγραφή ${index}`, en: `Level description ${index}` },
-      })),
-    };
-    await prisma.lesson.update({ where: { id: lesson.id }, data: { rubric } });
-
-    const english = await lessonData.loadLessonForStudent({
-      lessonId: lesson.id,
-      locale: "en",
-      token: "test-token",
-      normalizedStudentName: "maria",
-    });
-    expect(english?.rubric?.criteria[0].title).toBe("Criterion 1");
-    expect(english?.rubric?.levels[0].label).toBe("Level 1");
-    expect(english?.rubric?.fallback).toBe(false);
-
-    const greek = await lessonData.loadLessonForStudent({
-      lessonId: lesson.id,
-      locale: "el",
-      token: "test-token",
-      normalizedStudentName: "maria",
-    });
-    expect(greek?.rubric?.criteria[0].title).toBe("Κριτήριο 1");
-    expect(greek?.rubric?.levels[0].label).toBe("Επίπεδο 1");
-
-    const empty = await createLessonFixture();
-    const withoutRubric = await lessonData.loadLessonForStudent({
-      lessonId: empty.lesson.id,
-      locale: "en",
-      token: "test-token",
-      normalizedStudentName: "maria",
-    });
-    expect(withoutRubric?.rubric).toBeNull();
   });
 
   it("does not expose questionnaire answer keys and falls back to the primary locale", async () => {

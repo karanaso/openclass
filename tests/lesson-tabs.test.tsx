@@ -43,8 +43,8 @@ vi.mock("@/components/student/questionnaire", () => ({
   Questionnaire: () => <div data-testid="quiz-mock" />,
 }));
 
-vi.mock("@/components/student/lesson-rubric", () => ({
-  LessonRubric: () => <div data-testid="lesson-rubric-mock" />,
+vi.mock("@/components/student/fixed-rubric", () => ({
+  FixedRubric: () => <div data-testid="fixed-rubric-mock" />,
 }));
 
 function data(
@@ -66,7 +66,6 @@ function data(
     questionnaire: [],
     game: [],
     resources,
-    rubric: null,
     sourceDocument,
     existingResult: null,
     draftAnswers: {},
@@ -192,29 +191,52 @@ describe("lesson tabs", () => {
       prompt: "Question one",
       options: [],
     };
-    const rubric: NonNullable<StudentLessonData["rubric"]> = {
-      criteria: [{ id: "c1", title: "Criterion", description: "Description" }],
-      levels: [{ id: "l1", label: "Level", description: "Description" }],
-      fallback: false,
-    };
     state.params = new URLSearchParams("tab=rubric");
     render(
       <LessonTabs
         token="token"
         studentName="Maria"
-        data={{ ...data(null), questionnaire: [question], rubric }}
+        data={{ ...data(null), questionnaire: [question] }}
       />,
     );
 
     const tabs = screen.getAllByRole("tab");
     expect(tabs.map((tab) => tab.getAttribute("data-testid"))).toEqual(["tab-cards", "tab-quiz", "tab-rubric"]);
     expect(screen.getByTestId("tab-rubric")).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByTestId("lesson-rubric-mock")).toBeInTheDocument();
+    expect(screen.getByTestId("fixed-rubric-mock")).toBeInTheDocument();
   });
 
-  it("hides the Rubric tab when no rubric exists", () => {
+  it("hides the Rubric tab when there is no assessable activity", () => {
     render(<LessonTabs token="token" studentName="Maria" data={data(null)} />);
     expect(screen.queryByTestId("tab-rubric")).not.toBeInTheDocument();
+  });
+
+  it("offers the Rubric tab for a game-only lesson", () => {
+    const gameQuestion: StudentLessonData["game"][number] = {
+      id: "q1",
+      type: "MULTIPLE_CHOICE",
+      prompt: "Question one",
+      options: [],
+    };
+    render(
+      <LessonTabs token="token" studentName="Maria" data={{ ...data(null), game: [gameQuestion] }} />,
+    );
+    expect(screen.getByTestId("tab-rubric")).toBeInTheDocument();
+  });
+
+  it("offers the Rubric tab for a quiz-only lesson without stored rubric data", () => {
+    const question: StudentLessonData["questionnaire"][number] = {
+      id: "q1",
+      type: "TRUE_FALSE",
+      prompt: "Question one",
+      options: [],
+    };
+    render(
+      <LessonTabs token="token" studentName="Maria" data={{ ...data(null), questionnaire: [question] }} />,
+    );
+    expect(screen.getByTestId("tab-rubric")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("tab-rubric"));
+    expect(screen.getByTestId("fixed-rubric-mock")).toBeInTheDocument();
   });
 
   it("falls back to the first available tab when the game disappears after a refresh", () => {

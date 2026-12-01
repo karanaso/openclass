@@ -3,7 +3,7 @@
 ## Pipeline
 
 ```
-PDF → extract pages/text → generate topics + cards, questionnaire, game, rubric → publish → READY
+PDF → extract pages/text → generate topics + cards, questionnaire, game → publish → READY
 ```
 
 Extraction uses `unpdf`. A PDF with no selectable text fails with a clear "scanned or image-only PDFs are not supported" message. Page numbers are preserved and every generated item must cite one.
@@ -22,7 +22,6 @@ Configure the model with `OPENAI_TEXT_MODEL` (default `gpt-4.1-mini`). `gpt-6-lu
 For each artifact, one structured response contains both locales:
 
 - Topics: `topics {el, en}`, each a small keyword list of at most 8 entries per locale and 40 characters per entry.
-- Rubric: `criteria[{id,title{el,en},description{el,en}}]` and `levels[{id,label{el,en},description{el,en}}]`, with 3–6 criteria and 3–4 levels.
 - Cards: `itemKey`, `sourcePage`, `prompt {el,en}`, `answer {el,en}`.
 - Questions: `itemKey`, `type`, `correctOptionId`, `sourcePage`, `prompt`, `options {el,en}`, `explanation`.
 - True/false: exactly two options (`a`, `b`).
@@ -30,7 +29,7 @@ For each artifact, one structured response contains both locales:
 
 Topics are requested once per generation attempt from an evenly sampled excerpt across all pages. Normalization trims, caps, drops empties, and removes case-insensitive duplicates. Topic generation is best-effort: a provider error, timeout, or unusable response is logged and does not fail the lesson; cards, questions, and the game still publish. When a teacher has edited the topics, `topicsEdited` is true and regeneration keeps the edited lists instead of calling the topic provider.
 
-The rubric is requested once after questionnaire generation, using the lesson text, topics, and generated assessment questions so its criteria align with the quiz. Normalization enforces 3–6 criteria, 3–4 levels, 80-character titles/labels, 500-character descriptions, and unique IDs, discarding invalid items. Rubric generation is best-effort and does not block lesson readiness. When a teacher saves an edit, `rubricEdited` is true and regeneration keeps the edited rubric instead of calling the rubric provider.
+The fixed self-assessment rubric is not generated. Every quiz and game uses the same ten bilingual statements and a five-point rating scale defined in `src/lib/self-assessment.ts` with copy in `messages/en.json` and `messages/el.json`. Students can optionally rate themselves after a completed quiz or game, and teachers see aggregate participation and rating statistics on the lesson results page.
 
 Answer keys and option ids are locale-independent by construction: the correct option id must exist in both locale option lists. The provider-facing question schema enforces the per-type option counts in both locales; a response with the wrong count fails schema parsing and consumes a generation retry instead of reaching artifact validation. Both the questionnaire and game prompts state the exact counts and ids.
 

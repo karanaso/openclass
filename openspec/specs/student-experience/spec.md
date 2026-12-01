@@ -122,11 +122,11 @@ The system SHALL require a non-empty school name before a student starts a lesso
 
 ### Requirement: Lesson tabs
 
-The system SHALL present the lesson as tabs for the source PDF, Cards, Resources, Game, Questionnaire, and Rubric in that order, SHALL select the PDF tab when the lesson opens, and SHALL show only modes that have published content, at least one approved resource, a retrievable source document, or a rubric.
+The system SHALL present the lesson as tabs for the source PDF, Cards, Resources, Game, Questionnaire, and Rubric in that order, SHALL select the PDF tab when the lesson opens, and SHALL show only modes that have published content, at least one approved resource, a retrievable source document, or assessable quiz or game content for the fixed Rubric tab. The Game tab SHALL be offered when the lesson has at least one game question or at least four study cards.
 
 #### Scenario: Available modes
 
-- **WHEN** a published lesson has cards, approved resources, game, questionnaire content, and a rubric
+- **WHEN** a published lesson has cards, approved resources, game, and questionnaire content
 - **THEN** the PDF, Cards, Resources, Game, Questionnaire, and Rubric tabs are usable and no separate Video tab is offered
 
 #### Scenario: Resources follow Cards
@@ -161,13 +161,28 @@ The system SHALL present the lesson as tabs for the source PDF, Cards, Resources
 
 #### Scenario: No rubric
 
-- **WHEN** a lesson has no rubric criteria or performance levels
+- **WHEN** a lesson has no questionnaire items and no game content
 - **THEN** the Rubric tab is not offered
 
 #### Scenario: Rubric without questionnaire
 
-- **WHEN** a lesson has a rubric but no questionnaire content
+- **WHEN** a lesson offers the Game tab but no questionnaire content
 - **THEN** the Rubric tab is still offered and appears after the last available content tab
+
+#### Scenario: Fixed rubric content
+
+- **WHEN** the Rubric tab is offered
+- **THEN** it shows the fixed bilingual self-assessment rubric and does not depend on stored per-lesson rubric data
+
+#### Scenario: Cards-only game tab
+
+- **WHEN** a READY lesson has at least four study cards but no game questions
+- **THEN** the Game tab is offered and opens Memory Match
+
+#### Scenario: Game mode direct link
+
+- **WHEN** a student opens a URL that targets the Game tab with an available game mode
+- **THEN** the Game tab opens with that mode selected after name entry
 
 ### Requirement: Locale selection and persistence
 

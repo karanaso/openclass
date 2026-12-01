@@ -5,7 +5,6 @@ import {
   cardsArtifactSchema,
   questionsArtifactSchema,
   resourceSuggestionsArtifactSchema,
-  rubricArtifactSchema,
   topicsArtifactSchema,
 } from "@/server/generation/schemas";
 
@@ -41,7 +40,6 @@ describe("strictify", () => {
     ["questions", questionsArtifactSchema],
     ["topics", topicsArtifactSchema],
     ["resource suggestions", resourceSuggestionsArtifactSchema],
-    ["rubric", rubricArtifactSchema],
   ])("produces a strict schema without empty or untyped nodes for %s", (_name, schema) => {
     const json = strictify(zodToJsonSchema(schema, { target: "jsonSchema7", $refStrategy: "none" }));
     expect(JSON.stringify(json)).not.toContain('"not":{}');

@@ -6,7 +6,10 @@ import { startGame } from "@/server/student/game";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const bodySchema = z.object({ locale: z.enum(["el", "en"]).default("el") });
+const bodySchema = z.object({
+  locale: z.enum(["el", "en"]).default("el"),
+  kind: z.enum(["MILLIONAIRE", "SPEED_ROUND", "SURVIVAL", "MEMORY_MATCH"]).optional(),
+});
 
 export async function POST(request: Request, context: { params: Promise<{ token: string; lessonId: string }> }) {
   return withPublic(async () => {
@@ -21,6 +24,7 @@ export async function POST(request: Request, context: { params: Promise<{ token:
       normalizedStudentName: session.normalizedName,
       studentSchool: session.school,
       locale: body.locale,
+      kind: body.kind,
     });
     return json({ state });
   });

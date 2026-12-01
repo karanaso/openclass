@@ -55,6 +55,13 @@ function result(classSummary: QuestionnaireResult["classSummary"]): Questionnair
 }
 
 function renderResult(classSummary: QuestionnaireResult["classSummary"]) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ selfAssessment: null }),
+    }),
+  );
   render(
     <NextIntlClientProvider locale="en" messages={en}>
       <Questionnaire
@@ -171,9 +178,11 @@ describe("questionnaire selection and navigation", () => {
 
 describe("questionnaire celebration", () => {
   it("celebrates a fresh submission and again after a retake", async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({ blocked: false, result: result(null) }),
+    const fetchMock = vi.fn().mockImplementation((url: string) => {
+      if (String(url).includes("/self-assessment")) {
+        return Promise.resolve({ ok: true, json: async () => ({ selfAssessment: null }) });
+      }
+      return Promise.resolve({ ok: true, json: async () => ({ blocked: false, result: result(null) }) });
     });
     vi.stubGlobal("fetch", fetchMock);
 
@@ -201,6 +210,7 @@ describe("questionnaire celebration", () => {
     fireEvent.click(screen.getByTestId("quiz-option-a"));
     fireEvent.click(screen.getByTestId("quiz-submit"));
     await waitFor(() => expect(screen.getByTestId("quiz-celebration")).toBeInTheDocument());
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const submitCalls = fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/questionnaire/submit"));
+    expect(submitCalls).toHaveLength(2);
   });
 });

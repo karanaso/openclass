@@ -66,33 +66,10 @@ export const resourceSuggestionsArtifactSchema = z.object({
   resources: z.array(rawResourceSuggestionSchema).max(12),
 });
 
-const rubricTextResponseSchema = z.object({
-  el: z.string(),
-  en: z.string(),
-});
-
-export const rawRubricCriterionSchema = z.object({
-  id: z.string().optional().nullable(),
-  title: rubricTextResponseSchema.optional().nullable(),
-  description: rubricTextResponseSchema.optional().nullable(),
-});
-
-export const rawRubricLevelSchema = z.object({
-  id: z.string().optional().nullable(),
-  label: rubricTextResponseSchema.optional().nullable(),
-  description: rubricTextResponseSchema.optional().nullable(),
-});
-
-export const rubricArtifactSchema = z.object({
-  criteria: z.array(rawRubricCriterionSchema).max(20),
-  levels: z.array(rawRubricLevelSchema).max(10),
-});
-
 export type RawCard = z.infer<typeof rawCardSchema>;
 export type RawQuestion = z.infer<typeof rawQuestionSchema>;
 export type RawTopics = z.infer<typeof topicsArtifactSchema>["topics"];
 export type RawResourceSuggestion = z.infer<typeof rawResourceSuggestionSchema>;
-export type RawRubric = z.infer<typeof rubricArtifactSchema>;
 
 export type ContentCounts = {
   cards: { min: number; max: number };

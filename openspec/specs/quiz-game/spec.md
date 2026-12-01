@@ -8,17 +8,17 @@ Deliver a Millionaire-style review game that keeps students engaged through anim
 
 ### Requirement: Game session start
 
-The system SHALL start a game session for a student and lesson with a question set ordered from easiest to hardest and a visible score ladder. When the session cannot start, the system SHALL state the specific cause and the recovery action instead of showing a generic unavailable-content message.
+The system SHALL start a Millionaire session for a student and lesson with a question set ordered from easiest to hardest and a visible score ladder when the student selects the Millionaire mode. When the session cannot start, the system SHALL state the specific cause and the recovery action instead of showing a generic unavailable-content message.
 
 #### Scenario: Start a game
 
-- **WHEN** a student with a recorded name opens the game tab and starts
-- **THEN** the system creates a game attempt and shows the first question with four answer options and the ladder
+- **WHEN** a student with a recorded name selects Millionaire from the lesson's game modes and starts
+- **THEN** the system creates a Millionaire attempt and shows the first question with four answer options and the ladder
 
 #### Scenario: No published game set
 
 - **WHEN** the lesson has no published game question set
-- **THEN** the game tab reports that this lesson has no game yet and no session is created
+- **THEN** the Millionaire mode reports that this lesson has no game yet and no session is created
 
 #### Scenario: Student session no longer valid
 
@@ -56,17 +56,17 @@ The game interface SHALL report the actual reason a start, answer, or lifeline r
 
 ### Requirement: Game tab reflects current availability
 
-The lesson view SHALL stop presenting a startable game after the server reports that the lesson has no game set or is not currently ready, without requiring a manual page reload.
+The Millionaire mode SHALL stop presenting a start action after the server reports that the lesson has no game set, while leaving the other available game modes usable.
 
 #### Scenario: No game set discovered on start
 
-- **WHEN** a start attempt reports that the lesson has no game questions
-- **THEN** the lesson view no longer offers the game tab and the student can continue with the remaining lesson modes
+- **WHEN** a Millionaire start attempt reports that the lesson has no game questions
+- **THEN** the lesson view stops offering the Millionaire mode without hiding game modes that remain available
 
 #### Scenario: Readiness failure is temporary
 
-- **WHEN** a start attempt reports that the lesson is not ready and the student retries after it becomes ready
-- **THEN** the game starts normally without a page reload
+- **WHEN** a Millionaire start attempt reports that the lesson is not ready and the student retries after it becomes ready
+- **THEN** Millionaire starts normally without a page reload
 
 ### Requirement: Server-authoritative answers
 

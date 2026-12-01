@@ -17,6 +17,7 @@ import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { QuizCelebration } from "@/components/student/quiz-celebration";
+import { SelfAssessmentForm } from "@/components/student/self-assessment-form";
 import type { QuestionnaireResult, StudentQuestion } from "@/server/student/lesson-data";
 import { cn } from "@/lib/cn";
 import {
@@ -222,6 +223,8 @@ export function Questionnaire({
                 <p className="mt-2 text-sm text-muted-foreground">{t("classNotEnough")}</p>
               )}
             </StagePanel>
+
+            <SelfAssessmentForm token={token} lessonId={lessonId} attemptId={result.attemptId} />
 
             <div className="space-y-2.5">
               <h3 className="stage-eyebrow px-1">{t("review")}</h3>

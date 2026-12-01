@@ -1,4 +1,3 @@
-import type { LessonRubric } from "@/lib/rubric";
 import type { LessonTopics } from "@/lib/topics";
 
 export type LocaleText = { el: string; en: string };
@@ -29,5 +28,4 @@ export type GeneratedArtifacts = {
   questionnaire: GeneratedQuestion[];
   game: GeneratedQuestion[];
   topics: LessonTopics | null;
-  rubric: LessonRubric | null;
 };

@@ -288,30 +288,7 @@
     "noSuggestions": "No suitable suggestions were found.",
     "suggestionFailed": "Could not get suggestions. Try again.",
     "suggestionLimitReached": "This lesson has reached its resource limit.",
-    "aiUnverified": "AI suggestion · verify before approving",
-    "rubricTitle": "Assessment rubric",
-    "rubricHint": "Explain what the assessment measures and how performance levels differ. Students see this as guidance; the quiz score stays official.",
-    "rubricEmpty": "No rubric yet. Add at least 3 criteria and 3 performance levels.",
-    "rubricCriteriaTitle": "Criteria",
-    "rubricLevelsTitle": "Performance levels",
-    "rubricAddCriterion": "Add criterion",
-    "rubricAddLevel": "Add level",
-    "rubricRemove": "Remove",
-    "rubricTitleEl": "Title (Greek)",
-    "rubricTitleEn": "Title (English)",
-    "rubricLabelEl": "Label (Greek)",
-    "rubricLabelEn": "Label (English)",
-    "rubricDescriptionEl": "Description (Greek)",
-    "rubricDescriptionEn": "Description (English)",
-    "rubricSave": "Save rubric",
-    "rubricSaving": "Saving…",
-    "rubricSaved": "Rubric saved.",
-    "rubricSaveFailed": "Could not save the rubric. Try again.",
-    "rubricClear": "Clear rubric",
-    "rubricFieldsRequired": "Fill in every criterion and level in both languages.",
-    "rubricMinItems": "Add at least 3 criteria and 3 performance levels.",
-    "rubricCriteriaLimit": "A rubric can have at most 6 criteria.",
-    "rubricLevelsLimit": "A rubric can have at most 4 performance levels."
+    "aiUnverified": "AI suggestion · verify before approving"
   },
   "student": {
     "nameTitle": "What is your name?",
@@ -411,10 +388,96 @@
     "openLinkFor": "Open link: {title}",
     "resourceVideoPlayer": "Video player: {title}",
     "resourceUnavailable": "This resource link is not available.",
-    "rubricTitle": "Assessment rubric",
-    "rubricGuidance": "This rubric explains what the assessment measures and how performance levels differ. Your quiz score remains the official result.",
-    "rubricCriteria": "What is assessed",
-    "rubricLevels": "Performance levels"
+    "arcade": {
+      "chooseMode": "Choose a game",
+      "noCards": "This lesson does not have enough cards for Memory Match yet.",
+      "notReached": "Not reached",
+      "modes": {
+        "millionaire": "Millionaire",
+        "speed": "Speed Round",
+        "survival": "Survival",
+        "memory": "Memory Match"
+      },
+      "speed": {
+        "title": "Speed Round",
+        "intro": "Answer as fast as you can. Each correct answer earns points plus a speed bonus, and the clock ends the round.",
+        "start": "Start Speed Round",
+        "timeUp": "Time is up!",
+        "complete": "Round complete!",
+        "bonus": "{points} bonus"
+      },
+      "survival": {
+        "title": "Survival",
+        "intro": "Protect three lives across a shuffled question run. Correct answers build your score and streak; wrong answers cost a life.",
+        "start": "Start Survival",
+        "lives": "Lives",
+        "streak": "Streak",
+        "bestStreak": "Best streak",
+        "survived": "You survived!",
+        "outOfLives": "Out of lives"
+      },
+      "memory": {
+        "title": "Memory Match",
+        "intro": "Flip tiles to pair each prompt with its answer. Fewer moves and less time make a better run.",
+        "start": "Start Memory Match",
+        "pairs": "Pairs",
+        "moves": "Moves",
+        "time": "Time",
+        "complete": "All pairs matched!",
+        "ended": "Board ended",
+        "practice": "Practice activity — not graded.",
+        "hint": "Flip two tiles to find a matching prompt and answer.",
+        "hiddenTile": "Hidden tile"
+      }
+    },
+    "selfAssessment": {
+      "sections": {
+        "learning": "Learning self-assessment",
+        "experience": "Activity experience"
+      },
+      "items": {
+        "learningTask": "I understood what this activity asked me to do.",
+        "learningContent": "I knew the lesson content needed for this activity.",
+        "learningFocus": "I stayed focused during the activity.",
+        "learningPerseverance": "I kept trying when a question was difficult.",
+        "learningExplain": "I can explain my answers and choices.",
+        "experienceInstructions": "The instructions were clear.",
+        "experienceDifficulty": "The difficulty was right for me.",
+        "experienceLearning": "The activity helped me learn.",
+        "experienceEnjoyment": "I enjoyed this activity.",
+        "experienceAgain": "I would do this activity again."
+      },
+      "ratings": {
+        "one": "Strongly disagree",
+        "two": "Disagree",
+        "three": "Neither agree nor disagree",
+        "four": "Agree",
+        "five": "Strongly agree"
+      },
+      "rubric": {
+        "title": "Self-assessment rubric",
+        "intro": "Use this rubric to reflect on how you learned and how the activity felt.",
+        "guidance": "This is a self-check. It does not change your quiz or game score.",
+        "scale": "Rate each statement from 1 (strongly disagree) to 5 (strongly agree).",
+        "afterActivity": "You can rate yourself after you finish a quiz or game."
+      },
+      "form": {
+        "title": "How did this activity go?",
+        "intro": "Rate each statement about your learning and the activity. This is optional.",
+        "optional": "Optional",
+        "submit": "Submit self-assessment",
+        "submitting": "Submitting…",
+        "skip": "Skip",
+        "loading": "Checking your previous response…",
+        "incomplete": "Rate all ten statements before submitting.",
+        "failed": "Could not submit your self-assessment. Try again.",
+        "lookupFailed": "Could not load your previous response. You can still rate this activity.",
+        "thanks": "Thanks for your reflection!",
+        "thanksBody": "Your ratings were saved. They do not affect your score.",
+        "yourRatings": "Your ratings",
+        "ratingAria": "{statement}: {value} of 5, {label}"
+      }
+    }
   },
   "results": {
     "title": "Results",
@@ -447,11 +510,35 @@
     "noAttempts": "No attempts",
     "modeQuestionnaire": "Quiz",
     "modeGame": "Game",
+    "gameBreakdown": "Game breakdown",
+    "practiceGames": "Practice games",
+    "practice": "Practice",
+    "kindMillionaire": "Millionaire",
+    "kindSpeed": "Speed Round",
+    "kindSurvival": "Survival",
+    "kindMemory": "Memory Match",
     "uniqueStudents": "Unique students",
     "scoreDistribution": "Score distribution",
     "perStudent": "Per-student performance",
     "bestScore": "Best",
-    "lastCompleted": "Last completed"
+    "lastCompleted": "Last completed",
+    "selfAssessmentTitle": "Student self-assessment",
+    "selfAssessmentIntro": "Aggregate student reflection ratings. These do not affect scores.",
+    "selfAssessmentParticipation": "Participation",
+    "selfAssessmentSubmitted": "Submitted",
+    "selfAssessmentEligible": "Eligible attempts",
+    "selfAssessmentRate": "Participation rate",
+    "selfAssessmentAverage": "Average rating",
+    "selfAssessmentResponses": "Responses",
+    "selfAssessmentDistribution": "Rating distribution",
+    "selfAssessmentOverall": "Overall",
+    "selfAssessmentQuiz": "Quiz",
+    "selfAssessmentGame": "Game",
+    "selfAssessmentByActivity": "By activity",
+    "selfAssessmentLearning": "Learning self-assessment",
+    "selfAssessmentExperience": "Activity experience",
+    "selfAssessmentEmpty": "No self-assessments yet. Students can rate themselves after a quiz or game.",
+    "selfAssessmentPrivacy": "Ratings are shown only as aggregates; no student names or individual ratings appear here."
   },
   "errors": {
     "generic": "Something went wrong. Try again.",

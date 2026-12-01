@@ -1,18 +1,20 @@
 # LessonLab
 
-Turn class PDFs into interactive lessons: study cards, a bilingual quiz bank, a Millionaire-style game, and per-student assessment — from one teacher upload and one student share link.
+Turn class PDFs into interactive lessons: study cards, a bilingual quiz bank, four game modes including a Millionaire-style game, and per-student assessment — from one teacher upload and one student share link.
 
 ## Features
 
 - Multi-tenant teacher accounts with username/password registration and super-admin controls
 - Classes, bulk PDF upload, private storage, durable background processing
 - OpenAI-generated, source-grounded content in Greek and English
-- AI-generated bilingual lesson topics and assessment rubrics that teachers can edit
-- A student-facing Rubric tab after the quiz, kept separate from official scoring
-- Enriched per-lesson results dashboards with score distribution and per-student performance
+- AI-generated bilingual lesson topics that teachers can edit
+- A fixed bilingual self-assessment rubric for every quiz and game, with optional 1–5 star student ratings
+- A student-facing Rubric tab plus a self-assessment card on quiz and game results
+- Enriched per-lesson results dashboards with score distribution, per-student performance, and aggregate self-assessment statistics
 - AI-proposed game and video resources that teachers review before students see them
 - Student share links, name-only entry, no accounts
-- PDF, cards, game, and questionnaire in one tabbed lesson
+- Millionaire, Speed Round, Survival, and Memory Match game modes with server-authoritative scoring
+- PDF, cards, games, and questionnaire in one tabbed lesson
 - Server-authoritative scoring, attempts, per-question analytics, CSV export
 - Self-hosted Docker Compose stack with PostgreSQL and Redis
 

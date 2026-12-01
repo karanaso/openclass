@@ -7,10 +7,10 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { LocaleSwitcher } from "@/components/locale-switcher";
 import { CardDeck } from "@/components/student/card-deck";
+import { FixedRubric } from "@/components/student/fixed-rubric";
+import { GameArcade } from "@/components/student/game-arcade";
 import { LessonResources } from "@/components/student/lesson-resources";
-import { LessonRubric } from "@/components/student/lesson-rubric";
 import { PdfViewer } from "@/components/student/pdf-viewer";
-import { MillionaireGame } from "@/components/student/millionaire-game";
 import { Questionnaire } from "@/components/student/questionnaire";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -33,13 +33,15 @@ export function LessonTabs({
   const searchParams = useSearchParams();
   const requested = searchParams.get("tab") as Tab | null;
 
+  const gameAvailable = data.game.length > 0 || data.cards.length >= 4;
+  const quizAvailable = data.questionnaire.length > 0;
   const available: Record<Tab, boolean> = {
     pdf: Boolean(data.sourceDocument),
     cards: data.cards.length > 0,
     resources: data.resources.length > 0,
-    game: data.game.length > 0,
-    quiz: data.questionnaire.length > 0,
-    rubric: Boolean(data.rubric && data.rubric.criteria.length > 0 && data.rubric.levels.length > 0),
+    game: gameAvailable,
+    quiz: quizAvailable,
+    rubric: gameAvailable || quizAvailable,
   };
   const tabOrder: Tab[] = ["pdf", "cards", "resources", "game", "quiz", "rubric"];
   const firstAvailable = tabOrder.find((tab) => available[tab]) ?? "cards";
@@ -128,11 +130,12 @@ export function LessonTabs({
         ) : null}
 
         {active === "game" && available.game ? (
-          <MillionaireGame
+          <GameArcade
             token={token}
             lessonId={data.lesson.id}
             locale={data.contentLocale as "el" | "en"}
             hasQuestions={data.game.length > 0}
+            hasCards={data.cards.length >= 4}
           />
         ) : null}
 
@@ -148,7 +151,7 @@ export function LessonTabs({
           />
         ) : null}
 
-        {active === "rubric" && data.rubric ? <LessonRubric rubric={data.rubric} /> : null}
+        {active === "rubric" && available.rubric ? <FixedRubric /> : null}
       </div>
     </div>
   );

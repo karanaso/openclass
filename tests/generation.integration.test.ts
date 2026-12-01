@@ -116,9 +116,6 @@ describe("generation orchestration", () => {
     expect(updated.topics).toMatchObject({ el: expect.any(Array), en: expect.any(Array) });
     expect((updated.topics as { el: string[] }).el.length).toBeGreaterThan(0);
     expect(updated.topicsEdited).toBe(false);
-    expect(updated.rubric).toMatchObject({ criteria: expect.any(Array), levels: expect.any(Array) });
-    expect((updated.rubric as { criteria: unknown[] }).criteria.length).toBeGreaterThanOrEqual(3);
-    expect(updated.rubricEdited).toBe(false);
 
     const job = await prisma.generationJob.findUniqueOrThrow({
       where: { lessonId_stage: { lessonId: lesson.id, stage: "GENERATE" } },
@@ -144,7 +141,6 @@ describe("generation orchestration", () => {
         throw new Error("topics are down");
       },
       suggestResources: base.suggestResources.bind(base),
-      rubric: base.rubric.bind(base),
     };
 
     const result = await orchestrator.generateLessonContent(lesson.id, {
@@ -157,74 +153,6 @@ describe("generation orchestration", () => {
     expect(result.artifacts.cards.length).toBeGreaterThanOrEqual(2);
     expect(updated.status).toBe("READY");
     expect(updated.topics).toBeNull();
-  });
-
-  it("publishes content when rubric generation fails", async () => {
-    const { lesson } = await createLessonWithPages();
-    const base = new mockModule.MockContentProvider();
-    const failingRubric = {
-      cards: base.cards.bind(base),
-      questions: base.questions.bind(base),
-      topics: base.topics.bind(base),
-      suggestResources: base.suggestResources.bind(base),
-      rubric: async () => {
-        throw new Error("rubric is down");
-      },
-    };
-
-    const result = await orchestrator.generateLessonContent(lesson.id, {
-      provider: failingRubric,
-      maxAttempts: 1,
-      retryDelayMs: 0,
-    });
-
-    const updated = await prisma.lesson.findUniqueOrThrow({ where: { id: lesson.id } });
-    expect(result.artifacts.cards.length).toBeGreaterThanOrEqual(2);
-    expect(updated.status).toBe("READY");
-    expect(updated.rubric).toBeNull();
-  });
-
-  it("preserves an edited rubric and refreshes an untouched generated rubric", async () => {
-    const { lesson } = await createLessonWithPages();
-    const base = new mockModule.MockContentProvider();
-    await orchestrator.generateLessonContent(lesson.id, { provider: base, retryDelayMs: 0 });
-
-    const oldRubric = {
-      criteria: [
-        { id: "old-c1", title: { el: "Παλιό", en: "Old" }, description: { el: "Παλιό", en: "Old" } },
-        { id: "old-c2", title: { el: "Παλιό", en: "Old" }, description: { el: "Παλιό", en: "Old" } },
-        { id: "old-c3", title: { el: "Παλιό", en: "Old" }, description: { el: "Παλιό", en: "Old" } },
-      ],
-      levels: [
-        { id: "old-l1", label: { el: "Παλιό", en: "Old" }, description: { el: "Παλιό", en: "Old" } },
-        { id: "old-l2", label: { el: "Παλιό", en: "Old" }, description: { el: "Παλιό", en: "Old" } },
-        { id: "old-l3", label: { el: "Παλιό", en: "Old" }, description: { el: "Παλιό", en: "Old" } },
-      ],
-    };
-    await prisma.lesson.update({ where: { id: lesson.id }, data: { rubric: oldRubric } });
-    await orchestrator.generateLessonContent(lesson.id, { provider: base, retryDelayMs: 0 });
-    const refreshed = await prisma.lesson.findUniqueOrThrow({ where: { id: lesson.id } });
-    expect((refreshed.rubric as { criteria: Array<{ id: string }> }).criteria.map((item) => item.id)).not.toContain("old-c1");
-
-    await prisma.lesson.update({
-      where: { id: lesson.id },
-      data: { rubric: oldRubric, rubricEdited: true },
-    });
-    let rubricCalls = 0;
-    const tracking = {
-      cards: base.cards.bind(base),
-      questions: base.questions.bind(base),
-      topics: base.topics.bind(base),
-      suggestResources: base.suggestResources.bind(base),
-      rubric: async (input: Parameters<typeof base.rubric>[0]) => {
-        rubricCalls += 1;
-        return base.rubric(input);
-      },
-    };
-    await orchestrator.generateLessonContent(lesson.id, { provider: tracking, retryDelayMs: 0 });
-    const preserved = await prisma.lesson.findUniqueOrThrow({ where: { id: lesson.id } });
-    expect(preserved.rubric).toEqual(oldRubric);
-    expect(rubricCalls).toBe(0);
   });
 
   it("preserves manually edited topics and replaces untouched generated topics", async () => {
@@ -254,7 +182,6 @@ describe("generation orchestration", () => {
         return base.topics(input);
       },
       suggestResources: base.suggestResources.bind(base),
-      rubric: base.rubric.bind(base),
     };
     await orchestrator.generateLessonContent(lesson.id, { provider: tracking, retryDelayMs: 0 });
     const preserved = await prisma.lesson.findUniqueOrThrow({ where: { id: lesson.id } });
@@ -297,7 +224,6 @@ describe("generation orchestration", () => {
       questions: base.questions.bind(base),
       topics: base.topics.bind(base),
       suggestResources: base.suggestResources.bind(base),
-      rubric: base.rubric.bind(base),
     };
 
     const result = await orchestrator.generateLessonContent(lesson.id, {
@@ -332,9 +258,6 @@ describe("generation orchestration", () => {
         throw new Error("provider is down");
       },
       suggestResources: async () => {
-        throw new Error("provider is down");
-      },
-      rubric: async () => {
         throw new Error("provider is down");
       },
     };

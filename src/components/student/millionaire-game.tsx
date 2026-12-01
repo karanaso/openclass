@@ -29,6 +29,7 @@ import {
   type AssessmentAnswerTone,
 } from "./assessment-stage";
 import { readGameFailure, UNEXPECTED_GAME_FAILURE, type GameFailure } from "./game-failure";
+import { SelfAssessmentForm } from "./self-assessment-form";
 import { useStudentSound } from "./use-student-sound";
 
 type Option = { id: string; text: string };
@@ -345,6 +346,8 @@ export function MillionaireGame({
                 {t("playAgain")}
               </Button>
             </StagePanel>
+
+            <SelfAssessmentForm token={token} lessonId={lessonId} attemptId={state.attemptId} />
 
             <div className="space-y-2.5">
               <h3 className="stage-eyebrow px-1">{t("review")}</h3>

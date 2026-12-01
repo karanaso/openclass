@@ -5,9 +5,8 @@ import type {
   LessonContextInput,
   ProviderResult,
   ResourceSuggestionInput,
-  RubricInput,
 } from "./provider";
-import type { PromptPage, RawCard, RawQuestion, RawResourceSuggestion, RawRubric, RawTopics } from "./schemas";
+import type { PromptPage, RawCard, RawQuestion, RawResourceSuggestion, RawTopics } from "./schemas";
 
 type Sentence = { pageNumber: number; text: string };
 
@@ -180,72 +179,6 @@ export class MockContentProvider implements ContentProvider {
       },
     ].slice(0, Math.max(0, input.limit));
 
-    return { items, usage: usage(input.pages, items) };
-  }
-
-  async rubric(input: RubricInput): Promise<ProviderResult<RawRubric>> {
-    const items: RawRubric = {
-      criteria: [
-        {
-          id: "criterion-understanding",
-          title: { el: "Κατανόηση βασικών εννοιών", en: "Understanding key concepts" },
-          description: {
-            el: "Ο μαθητής εξηγεί σωστά τις βασικές έννοιες του μαθήματος.",
-            en: "The student correctly explains the lesson's key concepts.",
-          },
-        },
-        {
-          id: "criterion-application",
-          title: { el: "Εφαρμογή γνώσης", en: "Applying knowledge" },
-          description: {
-            el: "Ο μαθητής χρησιμοποιεί τις γνώσεις του για να απαντήσει σε νέες ερωτήσεις.",
-            en: "The student uses the lesson knowledge to answer new questions.",
-          },
-        },
-        {
-          id: "criterion-accuracy",
-          title: { el: "Ακρίβεια και τεκμηρίωση", en: "Accuracy and justification" },
-          description: {
-            el: "Ο μαθητής απαντά με ακρίβεια και στηρίζει τις απαντήσεις του στο κείμενο.",
-            en: "The student answers accurately and supports answers with the lesson text.",
-          },
-        },
-      ],
-      levels: [
-        {
-          id: "level-excellent",
-          label: { el: "Εξαιρετικό", en: "Excellent" },
-          description: {
-            el: "Η κατανόηση και η εφαρμογή είναι σταθερές και ακριβείς.",
-            en: "Understanding and application are consistent and accurate.",
-          },
-        },
-        {
-          id: "level-good",
-          label: { el: "Καλό", en: "Good" },
-          description: {
-            el: "Οι βασικές ιδέες είναι κατανοητές με μικρά κενά.",
-            en: "The main ideas are understood with minor gaps.",
-          },
-        },
-        {
-          id: "level-developing",
-          label: { el: "Υπό ανάπτυξη", en: "Developing" },
-          description: {
-            el: "Ορισμένες βασικές ιδέες χρειάζονται περισσότερη εξάσκηση.",
-            en: "Some key ideas need further practice.",
-          },
-        },
-        {
-          id: "level-support",
-          label: { el: "Χρειάζεται υποστήριξη", en: "Needs support" },
-          description: {
-            el: "Απαιτείται επανάληψη των βασικών εννοιών με καθοδήγηση.",
-            en: "The key concepts need guided review.",
-          },
-        },
-      ],
-    };
     return { items, usage: usage(input.pages, items) };
   }
 }

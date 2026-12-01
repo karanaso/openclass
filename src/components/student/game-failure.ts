@@ -1,4 +1,4 @@
-export type GameFailureKind = "session" | "not_ready" | "no_questions" | "ended" | "unexpected";
+export type GameFailureKind = "session" | "not_ready" | "no_questions" | "no_cards" | "ended" | "unexpected";
 
 export type GameFailure = { kind: GameFailureKind };
 
@@ -21,8 +21,13 @@ export function gameFailureFromResponse(status: number, body: unknown): GameFail
         return { kind: "not_ready" };
       case "no_game":
         return { kind: "no_questions" };
+      case "no_cards":
+        return { kind: "no_cards" };
       case "game_ended":
         return { kind: "ended" };
+      case "invalid_action":
+      case "invalid_turn":
+      case "already_answered":
       default:
         return UNEXPECTED_GAME_FAILURE;
     }

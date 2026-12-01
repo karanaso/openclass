@@ -63,7 +63,6 @@ export async function publishArtifacts(
         readyAt: new Date(),
         failureReason: null,
         ...(artifacts.topics ? { topics: artifacts.topics } : {}),
-        ...(artifacts.rubric ? { rubric: artifacts.rubric } : {}),
       },
     });
   });

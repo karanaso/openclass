@@ -2,25 +2,22 @@ import { z } from "zod";
 import zodToJsonSchema from "zod-to-json-schema";
 import { getEnv } from "@/lib/env";
 import { AppError } from "@/lib/errors";
-import { buildPrompt, buildResourceSuggestionPrompt, buildRubricPrompt, buildTopicsPrompt } from "./prompts";
+import { buildPrompt, buildResourceSuggestionPrompt, buildTopicsPrompt } from "./prompts";
 import type {
   ContentProvider,
   GenerationInput,
   LessonContextInput,
   ProviderResult,
   ResourceSuggestionInput,
-  RubricInput,
 } from "./provider";
 import {
   cardsArtifactSchema,
   questionsArtifactSchema,
   resourceSuggestionsArtifactSchema,
-  rubricArtifactSchema,
   topicsArtifactSchema,
   type RawCard,
   type RawQuestion,
   type RawResourceSuggestion,
-  type RawRubric,
   type RawTopics,
 } from "./schemas";
 
@@ -170,14 +167,6 @@ export class OpenAIContentProvider implements ContentProvider {
     );
     return {
       items: result.parsed.resources,
-      usage: { model: result.model, inputTokens: result.inputTokens, outputTokens: result.outputTokens },
-    };
-  }
-
-  async rubric(input: RubricInput): Promise<ProviderResult<RawRubric>> {
-    const result = await this.call("lesson_rubric", rubricArtifactSchema, buildRubricPrompt(input));
-    return {
-      items: result.parsed,
       usage: { model: result.model, inputTokens: result.inputTokens, outputTokens: result.outputTokens },
     };
   }

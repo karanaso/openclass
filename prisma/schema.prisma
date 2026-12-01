@@ -43,6 +43,13 @@ enum AttemptMode {
   GAME
 }
 
+enum GameKind {
+  MILLIONAIRE
+  SPEED_ROUND
+  SURVIVAL
+  MEMORY_MATCH
+}
+
 enum GameStatus {
   ACTIVE
   COMPLETED
@@ -137,8 +144,6 @@ model Lesson {
   sourceLocale        String       @default("el")
   topics              Json?
   topicsEdited        Boolean      @default(false)
-  rubric              Json?
-  rubricEdited        Boolean      @default(false)
   status              LessonStatus @default(QUEUED)
   failureReason       String?
   retakeEnabled       Boolean      @default(false)
@@ -159,6 +164,7 @@ model Lesson {
   drafts     AttemptDraft[]
   deckViews  DeckView[]
   resources  LessonResource[]
+  selfAssessments SelfAssessment[]
 
   @@index([classId, createdAt])
   @@index([classId, checksum])
@@ -284,6 +290,7 @@ model Attempt {
   normalizedStudentName String
   studentSchool         String      @default("")
   mode                  AttemptMode
+  gameKind              GameKind?
   locale                String
   score                 Int         @default(0)
   maxScore              Int         @default(0)
@@ -296,6 +303,7 @@ model Attempt {
   questionOrder         Json?
   currentIndex          Int         @default(0)
   lifelines             Json?
+  state                 Json?
   idempotencyKey        String?
   startedAt             DateTime    @default(now())
   lastActivityAt        DateTime    @default(now())
@@ -304,10 +312,26 @@ model Attempt {
 
   lesson  Lesson          @relation(fields: [lessonId], references: [id], onDelete: Cascade)
   answers AttemptAnswer[]
+  selfAssessment SelfAssessment?
 
   @@unique([lessonId, idempotencyKey])
   @@index([lessonId, normalizedStudentName, mode])
+  @@index([lessonId, mode, gameKind])
   @@index([lessonId, completedAt])
+}
+
+model SelfAssessment {
+  id        String   @id @default(cuid())
+  attemptId String   @unique
+  lessonId  String
+  locale    String
+  ratings   Json
+  createdAt DateTime @default(now())
+
+  attempt Attempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  lesson  Lesson  @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@index([lessonId, createdAt])
 }
 
 model AttemptAnswer {

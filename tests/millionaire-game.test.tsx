@@ -76,6 +76,11 @@ async function startGame() {
 
 beforeEach(() => {
   fetchMock.mockReset();
+  fetchMock.mockImplementation((url: string) =>
+    String(url).includes("/self-assessment")
+      ? Promise.resolve(jsonResponse(200, { selfAssessment: null }))
+      : Promise.resolve(jsonResponse(500, { error: { code: "unexpected" } })),
+  );
   navigation.refresh.mockReset();
   motion.reduceMotion = true;
   vi.stubGlobal("fetch", fetchMock);

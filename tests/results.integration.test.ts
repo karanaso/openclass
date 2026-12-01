@@ -6,6 +6,10 @@ import { nextTestAccessCode } from "./helpers/access-code";
 import type { PrismaClient, User } from "@prisma/client";
 import { startTestInfra, type TestInfra } from "./helpers/infra";
 import { resetEnvCache } from "@/lib/env";
+import {
+  SELF_ASSESSMENT_ITEM_IDS,
+  type SelfAssessmentRatings,
+} from "@/lib/self-assessment";
 
 let infra: TestInfra;
 let prisma: PrismaClient;
@@ -33,6 +37,55 @@ afterAll(async () => {
   await rm(storageRoot, { recursive: true, force: true });
   await infra?.stop();
 });
+
+function ratings(value: number): SelfAssessmentRatings {
+  return Object.fromEntries(SELF_ASSESSMENT_ITEM_IDS.map((id) => [id, value])) as SelfAssessmentRatings;
+}
+
+async function createGameAttempt(
+  lessonId: string,
+  input: {
+    studentName: string;
+    normalizedStudentName: string;
+    gameKind: "MILLIONAIRE" | "SPEED_ROUND" | "SURVIVAL" | "MEMORY_MATCH";
+    percentage?: number;
+  },
+) {
+  const percentage = input.percentage ?? 80;
+  return prisma.attempt.create({
+    data: {
+      lessonId,
+      studentName: input.studentName,
+      normalizedStudentName: input.normalizedStudentName,
+      studentSchool: "School A",
+      mode: "GAME",
+      gameKind: input.gameKind,
+      locale: "en",
+      score: percentage,
+      maxScore: 100,
+      percentage,
+      passed: true,
+      durationMs: 30_000,
+      gameStatus: "COMPLETED",
+      completedAt: new Date(),
+    },
+  });
+}
+
+async function createSelfAssessment(
+  lessonId: string,
+  attemptId: string,
+  value: number,
+) {
+  return prisma.selfAssessment.create({
+    data: {
+      lessonId,
+      attemptId,
+      locale: "en",
+      ratings: ratings(value),
+    },
+  });
+}
 
 async function seed() {
   const classroom = await accounts.createOwnedClass(prisma, owner.id, { name: "Class Results" });
@@ -226,6 +279,69 @@ describe("results analytics", () => {
     });
   });
 
+  it("separates game kinds and keeps Memory Match practice out of graded aggregates", async () => {
+    const { classroom, lessonA } = await seed();
+    const gameAttempts = [
+      { studentName: "Maria", normalizedStudentName: "maria", gameKind: "MILLIONAIRE" as const, percentage: 80, passed: true },
+      { studentName: "Nikos", normalizedStudentName: "nikos", gameKind: "SPEED_ROUND" as const, percentage: 60, passed: true },
+      { studentName: "Eleni", normalizedStudentName: "eleni", gameKind: "SURVIVAL" as const, percentage: 40, passed: false },
+      { studentName: "Maria", normalizedStudentName: "maria", gameKind: "MEMORY_MATCH" as const, percentage: 100, passed: true },
+    ];
+    for (const attempt of gameAttempts) {
+      await prisma.attempt.create({
+        data: {
+          lessonId: lessonA.id,
+          studentName: attempt.studentName,
+          normalizedStudentName: attempt.normalizedStudentName,
+          studentSchool: "School A",
+          mode: "GAME",
+          gameKind: attempt.gameKind,
+          locale: "en",
+          score: attempt.percentage,
+          maxScore: 100,
+          percentage: attempt.percentage,
+          passed: attempt.passed,
+          durationMs: 30_000,
+          gameStatus: "COMPLETED",
+          completedAt: new Date(),
+        },
+      });
+    }
+
+    const report = await results.getLessonResults(owner.id, lessonA.id);
+    expect(report.stats.count).toBe(7);
+    expect(report.stats.gameCount).toBe(4);
+    expect(report.stats.practiceCount).toBe(1);
+    expect(report.stats.average).toBe(55);
+    expect(report.stats.median).toBe(55);
+    expect(report.stats.passRate).toBe(50);
+    expect(report.modeStats).toEqual([
+      { mode: "QUESTIONNAIRE", count: 3, average: 50 },
+      { mode: "GAME", count: 3, average: 60 },
+    ]);
+    expect(report.gameKinds).toEqual([
+      { kind: "MILLIONAIRE", count: 1, average: 80, practice: false },
+      { kind: "SPEED_ROUND", count: 1, average: 60, practice: false },
+      { kind: "SURVIVAL", count: 1, average: 40, practice: false },
+      { kind: "MEMORY_MATCH", count: 1, average: null, practice: true },
+    ]);
+    expect(report.students.find((student) => student.normalizedName === "maria")).toMatchObject({
+      attempts: 2,
+      best: 100,
+      average: 90,
+    });
+    expect(report.attempts.find((attempt) => attempt.gameKind === "MEMORY_MATCH")?.practice).toBe(true);
+
+    const classReport = await results.getClassResults(owner.id, classroom.id);
+    expect(classReport.stats.practiceCount).toBe(1);
+    expect(classReport.lessons.find((lesson) => lesson.id === lessonA.id)?.practiceCount).toBe(1);
+    expect(classReport.students.find((student) => student.normalizedName === "maria")?.average).toBe(83);
+
+    const csv = await results.exportLessonCsv(owner.id, lessonA.id);
+    expect(csv).toContain("MEMORY_MATCH,true");
+    expect(csv).toContain("MILLIONAIRE,false");
+  });
+
   it("computes class summaries and per-student averages", async () => {
     const { classroom } = await seed();
     const report = await results.getClassResults(owner.id, classroom.id);
@@ -242,7 +358,7 @@ describe("results analytics", () => {
     const { classroom, lessonA } = await seed();
     const lessonCsv = await results.exportLessonCsv(owner.id, lessonA.id);
     expect(lessonCsv.split("\r\n")[0]).toBe(
-      "lesson,student,school,mode,score,max_score,percentage,passed,duration_ms,completed_at",
+      "lesson,student,school,mode,game_kind,practice,score,max_score,percentage,passed,duration_ms,completed_at",
     );
     expect(lessonCsv).toContain('"Maria ""M"", Test"');
     expect(lessonCsv).toContain("School A");
@@ -270,5 +386,105 @@ describe("results analytics", () => {
     const attempt = await prisma.attempt.findFirstOrThrow({ where: { lessonId: lessonA.id, normalizedStudentName: "maria" } });
     await expect(results.getAttemptForStudent(lessonA.id, attempt.id, "maria")).resolves.toBeTruthy();
     await expect(results.getAttemptForStudent(lessonA.id, attempt.id, "nikos")).rejects.toMatchObject({ code: "not_found" });
+  });
+});
+
+describe("self-assessment analytics", () => {
+  it("shows an empty state and ten zeroed statements when no responses exist", async () => {
+    const { lessonA } = await seed();
+    const report = await results.getLessonResults(owner.id, lessonA.id);
+
+    expect(report.selfAssessment.submitted).toBe(0);
+    expect(report.selfAssessment.eligibleAttempts).toBe(3);
+    expect(report.selfAssessment.participation).toBeNull();
+    expect(report.selfAssessment.items).toHaveLength(10);
+    expect(report.selfAssessment.items.every((item) => item.responses === 0 && item.average === null)).toBe(true);
+    expect(report.selfAssessment.items.every((item) => item.distribution.every((count) => count === 0))).toBe(true);
+    expect(report.selfAssessment.byActivity).toEqual([]);
+  });
+
+  it("aggregates participation, statement averages, distributions, and activity breakdowns", async () => {
+    const { lessonA } = await seed();
+    const maria = await prisma.attempt.findFirstOrThrow({
+      where: { lessonId: lessonA.id, normalizedStudentName: "maria" },
+    });
+    const nikos = await prisma.attempt.findFirstOrThrow({
+      where: { lessonId: lessonA.id, normalizedStudentName: "nikos" },
+    });
+    const millionaire = await createGameAttempt(lessonA.id, {
+      studentName: "Maria",
+      normalizedStudentName: "maria",
+      gameKind: "MILLIONAIRE",
+    });
+    const memory = await createGameAttempt(lessonA.id, {
+      studentName: "Nikos",
+      normalizedStudentName: "nikos",
+      gameKind: "MEMORY_MATCH",
+      percentage: 100,
+    });
+
+    await createSelfAssessment(lessonA.id, maria.id, 5);
+    await createSelfAssessment(lessonA.id, nikos.id, 3);
+    await createSelfAssessment(lessonA.id, millionaire.id, 4);
+    await createSelfAssessment(lessonA.id, memory.id, 2);
+
+    const report = await results.getLessonResults(owner.id, lessonA.id);
+    expect(report.selfAssessment.submitted).toBe(4);
+    expect(report.selfAssessment.eligibleAttempts).toBe(5);
+    expect(report.selfAssessment.participation).toBe(80);
+    expect(report.selfAssessment.items.every((item) => item.responses === 4)).toBe(true);
+    expect(report.selfAssessment.items.every((item) => item.average === 3.5)).toBe(true);
+    expect(report.selfAssessment.items[0].distribution).toEqual([0, 1, 1, 1, 1]);
+    expect(report.selfAssessment.byActivity).toEqual([
+      { key: "overall", responses: 4, average: 3.5 },
+      { key: "questionnaire", responses: 2, average: 4 },
+      { key: "game", responses: 2, average: 3 },
+      { key: "MILLIONAIRE", responses: 1, average: 4 },
+      { key: "MEMORY_MATCH", responses: 1, average: 2 },
+    ]);
+  });
+
+  it("skips invalid stored ratings and keeps the rest of the dashboard working", async () => {
+    const { lessonA } = await seed();
+    const maria = await prisma.attempt.findFirstOrThrow({
+      where: { lessonId: lessonA.id, normalizedStudentName: "maria" },
+    });
+    await prisma.selfAssessment.create({
+      data: {
+        lessonId: lessonA.id,
+        attemptId: maria.id,
+        locale: "en",
+        ratings: { ...ratings(4), learningTask: 9 },
+      },
+    });
+
+    const report = await results.getLessonResults(owner.id, lessonA.id);
+    expect(report.selfAssessment.submitted).toBe(0);
+    expect(report.selfAssessment.participation).toBeNull();
+    expect(report.selfAssessment.items.every((item) => item.responses === 0)).toBe(true);
+  });
+
+  it("does not change grading statistics or CSV output and excludes deleted attempts", async () => {
+    const { lessonA } = await seed();
+    const before = await results.getLessonResults(owner.id, lessonA.id);
+    const beforeCsv = await results.exportLessonCsv(owner.id, lessonA.id);
+    const maria = await prisma.attempt.findFirstOrThrow({
+      where: { lessonId: lessonA.id, normalizedStudentName: "maria" },
+    });
+    await createSelfAssessment(lessonA.id, maria.id, 4);
+
+    const withResponse = await results.getLessonResults(owner.id, lessonA.id);
+    expect(withResponse.stats).toEqual(before.stats);
+    expect(withResponse.scoreDistribution).toEqual(before.scoreDistribution);
+    expect(withResponse.modeStats).toEqual(before.modeStats);
+    expect(withResponse.questions).toEqual(before.questions);
+    expect(await results.exportLessonCsv(owner.id, lessonA.id)).toBe(beforeCsv);
+    expect(withResponse.selfAssessment.submitted).toBe(1);
+
+    await results.deleteAttempt(owner.id, maria.id);
+    const afterDelete = await results.getLessonResults(owner.id, lessonA.id);
+    expect(afterDelete.selfAssessment.submitted).toBe(0);
+    expect(afterDelete.selfAssessment.eligibleAttempts).toBe(2);
+    expect(afterDelete.selfAssessment.items.every((item) => item.responses === 0)).toBe(true);
   });
 });

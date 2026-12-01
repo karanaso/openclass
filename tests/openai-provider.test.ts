@@ -66,31 +66,6 @@ describe("OpenAI provider topics and suggestions", () => {
     expect(body).not.toHaveProperty("temperature");
   });
 
-  it("requests a rubric with the strict rubric schema", async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(
-      response({
-        criteria: [
-          { id: "c1", title: { el: "Κριτήριο", en: "Criterion" }, description: { el: "Περιγραφή", en: "Description" } },
-        ],
-        levels: [{ id: "l1", label: { el: "Επίπεδο", en: "Level" }, description: { el: "Περιγραφή", en: "Description" } }],
-      }),
-    );
-
-    const provider = new OpenAIContentProvider();
-    const result = await provider.rubric({
-      pages,
-      sourceLocale: "en",
-      title: "Biology",
-      topics: { el: ["Φωτοσύνθεση"], en: ["Photosynthesis"] },
-      questions: ["What does photosynthesis produce?"],
-    });
-
-    expect(result.items.criteria).toHaveLength(1);
-    const body = JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body));
-    expect(body.text.format.name).toBe("lesson_rubric");
-    expect(body.input[1].content).toContain("What does photosynthesis produce?");
-  });
-
   it("requests resource suggestions with the strict suggestion schema", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       response({

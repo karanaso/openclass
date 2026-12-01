@@ -2,6 +2,7 @@ import { ArrowLeft, Download } from "lucide-react";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { notFound } from "next/navigation";
 import { DeleteAttemptButton } from "@/components/admin/delete-attempt-button";
+import { SelfAssessmentResults } from "@/components/admin/self-assessment-results";
 import { Link } from "@/i18n/navigation";
 import { formatDate, formatDuration, formatPercent } from "@/lib/format";
 import type { Locale } from "@/lib/locale";
@@ -30,6 +31,21 @@ export default async function LessonResultsPage({
   } catch {
     notFound();
   }
+
+  const gameKindLabel = (kind: string | null) => {
+    switch (kind) {
+      case "MILLIONAIRE":
+        return t("kindMillionaire");
+      case "SPEED_ROUND":
+        return t("kindSpeed");
+      case "SURVIVAL":
+        return t("kindSurvival");
+      case "MEMORY_MATCH":
+        return t("kindMemory");
+      default:
+        return t("modeGame");
+    }
+  };
 
   const hasAttempts = results.attempts.length > 0;
 
@@ -66,6 +82,7 @@ export default async function LessonResultsPage({
               { label: t("passRate"), value: results.stats.passRate === null ? "—" : `${results.stats.passRate}%` },
               { label: t("modeQuestionnaire"), value: results.stats.questionnaireCount },
               { label: t("modeGame"), value: results.stats.gameCount },
+              { label: t("practiceGames"), value: results.stats.practiceCount },
               { label: t("deckViews"), value: results.deckViews },
             ].map((item) => (
               <Card key={item.label}>
@@ -78,6 +95,22 @@ export default async function LessonResultsPage({
               </Card>
             ))}
           </div>
+
+          {results.gameKinds.length > 0 ? (
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm">{t("gameBreakdown")}</CardTitle>
+              </CardHeader>
+              <CardContent className="flex flex-wrap gap-2">
+                {results.gameKinds.map((item) => (
+                  <Badge key={item.kind} variant={item.practice ? "warning" : "secondary"}>
+                    {gameKindLabel(item.kind)}: {item.count}
+                    {item.average === null ? "" : ` · ${item.average}%`}
+                  </Badge>
+                ))}
+              </CardContent>
+            </Card>
+          ) : null}
 
           <div className="grid gap-5 lg:grid-cols-2">
             <Card>
@@ -137,6 +170,8 @@ export default async function LessonResultsPage({
         </>
       ) : null}
 
+      <SelfAssessmentResults stats={results.selfAssessment} />
+
       <Card>
         <CardHeader>
           <CardTitle>{t("attempts")}</CardTitle>
@@ -166,16 +201,20 @@ export default async function LessonResultsPage({
                       <td className="py-2 pr-3 font-medium">{attempt.studentName}</td>
                       <td className="py-2 pr-3">{attempt.studentSchool}</td>
                       <td className="py-2 pr-3">
-                        {attempt.mode === "QUESTIONNAIRE" ? t("modeQuestionnaire") : t("modeGame")}
+                        {attempt.mode === "QUESTIONNAIRE" ? t("modeQuestionnaire") : gameKindLabel(attempt.gameKind)}
                       </td>
                       <td className="py-2 pr-3">
                         {attempt.score}/{attempt.maxScore}
                       </td>
                       <td className="py-2 pr-3">{attempt.percentage}%</td>
                       <td className="py-2 pr-3">
-                        <Badge variant={attempt.passed ? "success" : "destructive"}>
-                          {attempt.passed ? "✓" : "—"}
-                        </Badge>
+                        {attempt.practice ? (
+                          <Badge variant="warning">{t("practice")}</Badge>
+                        ) : (
+                          <Badge variant={attempt.passed ? "success" : "destructive"}>
+                            {attempt.passed ? "✓" : "—"}
+                          </Badge>
+                        )}
                       </td>
                       <td className="py-2 pr-3">{formatDuration(attempt.durationMs, locale as Locale)}</td>
                       <td className="py-2 pr-3">{formatDate(attempt.completedAt, locale as Locale)}</td>

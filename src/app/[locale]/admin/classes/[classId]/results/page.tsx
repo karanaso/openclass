@@ -52,9 +52,10 @@ export default async function ClassResultsPage({
         </a>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-4">
         {[
           { label: t("attempts"), value: results.stats.attempts },
+          { label: t("practiceGames"), value: results.stats.practiceCount },
           { label: t("students"), value: results.stats.students },
           { label: t("averageScore"), value: results.stats.average === null ? "—" : `${results.stats.average}%` },
         ].map((item) => (
@@ -83,6 +84,7 @@ export default async function ClassResultsPage({
                   <tr>
                     <th className="py-2 pr-3">{t("lesson")}</th>
                     <th className="py-2 pr-3">{t("attempts")}</th>
+                    <th className="py-2 pr-3">{t("practiceGames")}</th>
                     <th className="py-2 pr-3">{t("average")}</th>
                     <th className="py-2 pr-3">{t("passRate")}</th>
                   </tr>
@@ -96,6 +98,7 @@ export default async function ClassResultsPage({
                         </Link>
                       </td>
                       <td className="py-2 pr-3">{lesson.attempts}</td>
+                      <td className="py-2 pr-3">{lesson.practiceCount}</td>
                       <td className="py-2 pr-3">{lesson.average === null ? "—" : `${lesson.average}%`}</td>
                       <td className="py-2 pr-3">{lesson.passRate === null ? "—" : `${lesson.passRate}%`}</td>
                     </tr>

@@ -1,6 +1,14 @@
-import type { AttemptMode, PrismaClient } from "@prisma/client";
+import type { AttemptMode, GameKind, PrismaClient } from "@prisma/client";
 import { prisma as defaultPrisma } from "@/server/db";
 import { AppError } from "@/lib/errors";
+import {
+  SELF_ASSESSMENT_ITEM_IDS,
+  SELF_ASSESSMENT_ITEMS,
+  parseSelfAssessmentRatings,
+  type SelfAssessmentItemId,
+  type SelfAssessmentRatings,
+  type SelfAssessmentSection,
+} from "@/lib/self-assessment";
 import { requireOwnedAttempt } from "@/server/repositories/ownership";
 
 export type AttemptRow = {
@@ -8,6 +16,8 @@ export type AttemptRow = {
   studentName: string;
   studentSchool: string;
   mode: AttemptMode;
+  gameKind: GameKind | null;
+  practice: boolean;
   score: number;
   maxScore: number;
   percentage: number;
@@ -15,6 +25,13 @@ export type AttemptRow = {
   durationMs: number;
   reachedLevel: number | null;
   completedAt: string;
+};
+
+export type GameKindStat = {
+  kind: GameKind;
+  count: number;
+  average: number | null;
+  practice: boolean;
 };
 
 export type QuestionStats = {
@@ -36,6 +53,28 @@ export type StudentStat = {
   latestAt: string;
 };
 
+export type SelfAssessmentItemStat = {
+  id: SelfAssessmentItemId;
+  section: SelfAssessmentSection;
+  responses: number;
+  average: number | null;
+  distribution: [number, number, number, number, number];
+};
+
+export type SelfAssessmentActivityStat = {
+  key: "overall" | "questionnaire" | "game" | GameKind;
+  responses: number;
+  average: number | null;
+};
+
+export type SelfAssessmentStats = {
+  eligibleAttempts: number;
+  submitted: number;
+  participation: number | null;
+  items: SelfAssessmentItemStat[];
+  byActivity: SelfAssessmentActivityStat[];
+};
+
 export type LessonResults = {
   lesson: { id: string; title: string; classId: string; passThreshold: number };
   attempts: AttemptRow[];
@@ -47,11 +86,14 @@ export type LessonResults = {
     passRate: number | null;
     questionnaireCount: number;
     gameCount: number;
+    practiceCount: number;
   };
   scoreDistribution: ScoreBand[];
   modeStats: ModeStat[];
+  gameKinds: GameKindStat[];
   students: StudentStat[];
   questions: QuestionStats[];
+  selfAssessment: SelfAssessmentStats;
   deckViews: number;
 };
 
@@ -85,28 +127,41 @@ export async function getLessonResults(
         orderBy: { completedAt: "desc" },
         include: { answers: true },
       },
+      selfAssessments: {
+        include: {
+          attempt: { select: { mode: true, gameKind: true, completedAt: true } },
+        },
+      },
       deckViews: { select: { id: true } },
     },
   });
   if (!lesson) throw new AppError("not_found", "Lesson not found", 404);
 
-  const attempts: AttemptRow[] = lesson.attempts.map((attempt) => ({
-    id: attempt.id,
-    studentName: attempt.studentName,
-    studentSchool: attempt.studentSchool,
-    mode: attempt.mode,
-    score: attempt.score,
-    maxScore: attempt.maxScore,
-    percentage: attempt.percentage,
-    passed: attempt.passed,
-    durationMs: attempt.durationMs,
-    reachedLevel: attempt.reachedLevel,
-    completedAt: (attempt.completedAt ?? attempt.createdAt).toISOString(),
-  }));
+  const attempts: AttemptRow[] = lesson.attempts.map((attempt) => {
+    const gameKind = attempt.mode === "GAME" ? (attempt.gameKind ?? "MILLIONAIRE") : null;
+    return {
+      id: attempt.id,
+      studentName: attempt.studentName,
+      studentSchool: attempt.studentSchool,
+      mode: attempt.mode,
+      gameKind,
+      practice: gameKind === "MEMORY_MATCH",
+      score: attempt.score,
+      maxScore: attempt.maxScore,
+      percentage: attempt.percentage,
+      passed: attempt.passed,
+      durationMs: attempt.durationMs,
+      reachedLevel: attempt.reachedLevel,
+      completedAt: (attempt.completedAt ?? attempt.createdAt).toISOString(),
+    };
+  });
 
-  const percentages = attempts.map((attempt) => attempt.percentage);
   const questionnaireAttempts = lesson.attempts.filter((attempt) => attempt.mode === "QUESTIONNAIRE");
   const gameAttempts = lesson.attempts.filter((attempt) => attempt.mode === "GAME");
+  const gradedAttempts = attempts.filter((attempt) => !attempt.practice);
+  const practiceAttempts = attempts.filter((attempt) => attempt.practice);
+  const gradedGameAttempts = gradedAttempts.filter((attempt) => attempt.mode === "GAME");
+  const percentages = gradedAttempts.map((attempt) => attempt.percentage);
   const averageOf = (values: number[]) =>
     values.length === 0 ? null : Math.round(values.reduce((sum, value) => sum + value, 0) / values.length);
 
@@ -130,16 +185,105 @@ export async function getLessonResults(
     },
     {
       mode: "GAME",
-      count: gameAttempts.length,
-      average: averageOf(gameAttempts.map((attempt) => attempt.percentage)),
+      count: gradedGameAttempts.length,
+      average: averageOf(gradedGameAttempts.map((attempt) => attempt.percentage)),
     },
   ];
+
+  const gameKindOrder: GameKind[] = ["MILLIONAIRE", "SPEED_ROUND", "SURVIVAL", "MEMORY_MATCH"];
+  const gameKinds: GameKindStat[] = gameKindOrder
+    .map((kind) => {
+      const matching = attempts.filter((attempt) => attempt.gameKind === kind);
+      const practice = kind === "MEMORY_MATCH";
+      return {
+        kind,
+        count: matching.length,
+        average: practice ? null : averageOf(matching.map((attempt) => attempt.percentage)),
+        practice,
+      };
+    })
+    .filter((item) => item.count > 0);
+
+  const selfAssessmentResponses: Array<{
+    ratings: SelfAssessmentRatings;
+    mode: AttemptMode;
+    gameKind: GameKind | null;
+  }> = [];
+  for (const response of lesson.selfAssessments) {
+    const ratings = parseSelfAssessmentRatings(response.ratings);
+    if (!ratings || !response.attempt.completedAt) continue;
+    selfAssessmentResponses.push({
+      ratings,
+      mode: response.attempt.mode,
+      gameKind: response.attempt.gameKind,
+    });
+  }
+
+  const selfAssessmentItems: SelfAssessmentItemStat[] = SELF_ASSESSMENT_ITEMS.map((item) => {
+    const values = selfAssessmentResponses.map((response) => response.ratings[item.id]);
+    const distribution: [number, number, number, number, number] = [0, 0, 0, 0, 0];
+    for (const value of values) distribution[value - 1] += 1;
+    const average =
+      values.length === 0
+        ? null
+        : Math.round((values.reduce((sum, value) => sum + value, 0) / values.length) * 10) / 10;
+    return {
+      id: item.id,
+      section: item.section,
+      responses: values.length,
+      average,
+      distribution,
+    };
+  });
+
+  const activityStat = (
+    key: SelfAssessmentActivityStat["key"],
+    predicate: (response: (typeof selfAssessmentResponses)[number]) => boolean,
+  ): SelfAssessmentActivityStat | null => {
+    const matching = selfAssessmentResponses.filter(predicate);
+    if (matching.length === 0) return null;
+    const values = matching.flatMap((response) =>
+      SELF_ASSESSMENT_ITEM_IDS.map((id) => response.ratings[id]),
+    );
+    return {
+      key,
+      responses: matching.length,
+      average: Math.round((values.reduce((sum, value) => sum + value, 0) / values.length) * 10) / 10,
+    };
+  };
+
+  const selfAssessmentByActivity = [
+    activityStat("overall", () => true),
+    activityStat("questionnaire", (response) => response.mode === "QUESTIONNAIRE"),
+    activityStat("game", (response) => response.mode === "GAME"),
+    ...gameKindOrder.map((kind) =>
+      activityStat(
+        kind,
+        (response) =>
+          response.mode === "GAME" && (response.gameKind ?? "MILLIONAIRE") === kind,
+      ),
+    ),
+  ].filter((item): item is SelfAssessmentActivityStat => item !== null);
+
+  const submitted = selfAssessmentResponses.length;
+  const selfAssessment: SelfAssessmentStats = {
+    eligibleAttempts: attempts.length,
+    submitted,
+    participation:
+      attempts.length === 0 || submitted === 0
+        ? null
+        : Math.round((submitted / attempts.length) * 100),
+    items: selfAssessmentItems,
+    byActivity: selfAssessmentByActivity,
+  };
 
   const studentMap = new Map<
     string,
     { name: string; percentages: number[]; latest: string }
   >();
-  for (const attempt of lesson.attempts) {
+  const isPracticeAttempt = (attempt: { mode: AttemptMode; gameKind: GameKind | null }) =>
+    attempt.mode === "GAME" && (attempt.gameKind ?? "MILLIONAIRE") === "MEMORY_MATCH";
+  for (const attempt of lesson.attempts.filter((item) => !isPracticeAttempt(item))) {
     const completedAt = (attempt.completedAt ?? attempt.createdAt).toISOString();
     const existing = studentMap.get(attempt.normalizedStudentName);
     if (existing) {
@@ -200,27 +344,39 @@ export async function getLessonResults(
     attempts,
     stats: {
       count: attempts.length,
-      uniqueStudents: studentMap.size,
+      uniqueStudents: new Set(lesson.attempts.map((attempt) => attempt.normalizedStudentName)).size,
       average: averageOf(percentages),
       median: median(percentages),
       passRate:
-        attempts.length === 0 ? null : Math.round((attempts.filter((attempt) => attempt.passed).length / attempts.length) * 100),
+        gradedAttempts.length === 0
+          ? null
+          : Math.round((gradedAttempts.filter((attempt) => attempt.passed).length / gradedAttempts.length) * 100),
       questionnaireCount: questionnaireAttempts.length,
       gameCount: gameAttempts.length,
+      practiceCount: practiceAttempts.length,
     },
     scoreDistribution,
     modeStats,
+    gameKinds,
     students,
     questions,
+    selfAssessment,
     deckViews: lesson.deckViews.length,
   };
 }
 
 export type ClassResults = {
   class: { id: string; name: string };
-  lessons: Array<{ id: string; title: string; attempts: number; average: number | null; passRate: number | null }>;
+  lessons: Array<{
+    id: string;
+    title: string;
+    attempts: number;
+    practiceCount: number;
+    average: number | null;
+    passRate: number | null;
+  }>;
   students: Array<{ normalizedName: string; name: string; attempts: number; average: number | null; lessons: number }>;
-  stats: { attempts: number; students: number; average: number | null };
+  stats: { attempts: number; practiceCount: number; students: number; average: number | null };
 };
 
 export async function getClassResults(
@@ -239,26 +395,32 @@ export async function getClassResults(
   });
   if (!classroom) throw new AppError("not_found", "Class not found", 404);
 
+  const isPractice = (attempt: { mode: AttemptMode; gameKind: GameKind | null }) =>
+    attempt.mode === "GAME" && (attempt.gameKind ?? "MILLIONAIRE") === "MEMORY_MATCH";
+
   const lessons = classroom.lessons.map((lesson) => {
-    const percentages = lesson.attempts.map((attempt) => attempt.percentage);
+    const graded = lesson.attempts.filter((attempt) => !isPractice(attempt));
+    const practiceCount = lesson.attempts.length - graded.length;
+    const percentages = graded.map((attempt) => attempt.percentage);
     return {
       id: lesson.id,
       title: lesson.title,
-      attempts: lesson.attempts.length,
+      attempts: graded.length,
+      practiceCount,
       average:
         percentages.length === 0
           ? null
           : Math.round(percentages.reduce((sum, value) => sum + value, 0) / percentages.length),
       passRate:
-        lesson.attempts.length === 0
+        graded.length === 0
           ? null
-          : Math.round((lesson.attempts.filter((attempt) => attempt.passed).length / lesson.attempts.length) * 100),
+          : Math.round((graded.filter((attempt) => attempt.passed).length / graded.length) * 100),
     };
   });
 
   const studentMap = new Map<string, { name: string; percentages: number[]; lessons: Set<string> }>();
   for (const lesson of classroom.lessons) {
-    for (const attempt of lesson.attempts) {
+    for (const attempt of lesson.attempts.filter((item) => !isPractice(item))) {
       const existing = studentMap.get(attempt.normalizedStudentName) ?? {
         name: attempt.studentName,
         percentages: [],
@@ -285,6 +447,7 @@ export async function getClassResults(
     students: students.sort((a, b) => a.name.localeCompare(b.name)),
     stats: {
       attempts: lessons.reduce((sum, lesson) => sum + lesson.attempts, 0),
+      practiceCount: lessons.reduce((sum, lesson) => sum + lesson.practiceCount, 0),
       students: students.length,
       average:
         allPercentages.length === 0
@@ -339,6 +502,8 @@ export async function exportLessonCsv(
       student: attempt.studentName,
       school: attempt.studentSchool,
       mode: attempt.mode,
+      game_kind: attempt.gameKind ?? "",
+      practice: attempt.practice,
       score: attempt.score,
       max_score: attempt.maxScore,
       percentage: attempt.percentage,
@@ -346,7 +511,20 @@ export async function exportLessonCsv(
       duration_ms: attempt.durationMs,
       completed_at: attempt.completedAt,
     })),
-    ["lesson", "student", "school", "mode", "score", "max_score", "percentage", "passed", "duration_ms", "completed_at"],
+    [
+      "lesson",
+      "student",
+      "school",
+      "mode",
+      "game_kind",
+      "practice",
+      "score",
+      "max_score",
+      "percentage",
+      "passed",
+      "duration_ms",
+      "completed_at",
+    ],
   );
 }
 
@@ -377,6 +555,8 @@ export async function exportClassCsv(
       student: attempt.studentName,
       school: attempt.studentSchool,
       mode: attempt.mode,
+      game_kind: attempt.mode === "GAME" ? (attempt.gameKind ?? "MILLIONAIRE") : "",
+      practice: attempt.mode === "GAME" && (attempt.gameKind ?? "MILLIONAIRE") === "MEMORY_MATCH",
       score: attempt.score,
       max_score: attempt.maxScore,
       percentage: attempt.percentage,
@@ -392,6 +572,8 @@ export async function exportClassCsv(
     "student",
     "school",
     "mode",
+    "game_kind",
+    "practice",
     "score",
     "max_score",
     "percentage",
