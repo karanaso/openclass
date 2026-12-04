@@ -85,6 +85,12 @@ export async function generateLessonContent(lessonId: string, options: GenerateO
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     const usage: ProviderUsage[] = [];
     try {
+      const summaryResult = await provider.summary({
+        pages,
+        sourceLocale: lesson.sourceLocale as "el" | "en",
+      });
+      usage.push(summaryResult.usage);
+
       const cards: RawCard[] = [];
       const questionnaire: RawQuestion[] = [];
       const game: RawQuestion[] = [];
@@ -139,6 +145,7 @@ export async function generateLessonContent(lessonId: string, options: GenerateO
       }
 
       const raw: RawArtifacts = {
+        summary: summaryResult.items,
         cards: cards.slice(0, counts.cards.max),
         questionnaire: questionnaire.slice(0, counts.questionnaire.max),
         game: game.slice(0, counts.game.max),

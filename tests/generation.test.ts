@@ -10,6 +10,7 @@ import {
   PROMPT_VERSION,
   buildPrompt,
   buildResourceSuggestionPrompt,
+  buildSummaryPrompt,
   buildTopicsPrompt,
   chunkPages,
   renderPageText,
@@ -19,6 +20,7 @@ import {
   cardsArtifactSchema,
   questionsArtifactSchema,
   resourceSuggestionsArtifactSchema,
+  summaryArtifactSchema,
   topicsArtifactSchema,
   type ContentCounts,
   type PromptPage,
@@ -45,10 +47,12 @@ const counts: ContentCounts = {
 async function makeRaw() {
   const provider = new MockContentProvider();
   const input = { kind: "cards" as const, pages, counts, sourceLocale: "en" as const };
+  const summary = await provider.summary({ pages, sourceLocale: "en" });
   const cards = await provider.cards(input);
   const questionnaire = await provider.questions(input, "questionnaire");
   const game = await provider.questions(input, "game");
   return {
+    summary: summary.items,
     cards: cards.items,
     questionnaire: questionnaire.items,
     game: game.items,
@@ -62,6 +66,22 @@ describe("generation schemas", () => {
     };
     expect(cardsArtifactSchema.parse(valid).cards).toHaveLength(1);
     expect(() => cardsArtifactSchema.parse({ cards: [{ itemKey: "c1", sourcePage: 1, prompt: { el: "x" } }] })).toThrow();
+  });
+});
+
+describe("summary schema", () => {
+  it("accepts a non-empty bilingual summary", () => {
+    expect(
+      summaryArtifactSchema.parse({ summary: { el: "Σύνοψη", en: "Summary" } }).summary,
+    ).toEqual({ el: "Σύνοψη", en: "Summary" });
+  });
+
+  it("rejects empty, whitespace-only, and oversized variants", () => {
+    expect(() => summaryArtifactSchema.parse({ summary: { el: "", en: "Summary" } })).toThrow();
+    expect(() => summaryArtifactSchema.parse({ summary: { el: "Σύνοψη", en: "   " } })).toThrow();
+    expect(() =>
+      summaryArtifactSchema.parse({ summary: { el: "Σύνοψη", en: "x".repeat(4_001) } }),
+    ).toThrow();
   });
 });
 
@@ -105,6 +125,17 @@ describe("mock provider topics and suggestions", () => {
     expect(first.items.el).toEqual(first.items.en);
     expect(first.items.el.length).toBeGreaterThan(0);
     expect(first.items.el.every((topic) => topic.length > 0 && topic.length <= 40)).toBe(true);
+  });
+
+  it("produces a stable bilingual summary and satisfies the provider interface", async () => {
+    const provider: ContentProvider = new MockContentProvider();
+    const first = await provider.summary({ pages, sourceLocale: "en" });
+    const second = await provider.summary({ pages, sourceLocale: "en" });
+    expect(first.items).toEqual(second.items);
+    expect(first.items.el.length).toBeGreaterThan(0);
+    expect(first.items.en.length).toBeGreaterThan(0);
+    expect(first.items.el.length).toBeLessThanOrEqual(4_000);
+    expect(first.items.en.length).toBeLessThanOrEqual(4_000);
   });
 
   it("produces parseable game and video suggestions", async () => {
@@ -221,7 +252,18 @@ describe("prompt building", () => {
     expect(prompt.user).toContain("Greek");
     expect(prompt.user).toContain("English");
     expect(prompt.promptVersion).toBe(PROMPT_VERSION);
-    expect(PROMPT_VERSION).toBe("v4");
+    expect(PROMPT_VERSION).toBe("v5");
+  });
+
+  it("builds a bilingual, source-grounded summary prompt", () => {
+    const prompt = buildSummaryPrompt({ pages, sourceLocale: "el" });
+    expect(prompt.user).toContain("Greek (el)");
+    expect(prompt.user).toContain("English (en)");
+    expect(prompt.user).toContain("2-4 paragraph");
+    expect(prompt.user).toContain("120-250 words");
+    expect(prompt.user).toContain("[Page 1]");
+    expect(prompt.system).toContain("Never invent facts");
+    expect(prompt.promptVersion).toBe(PROMPT_VERSION);
   });
 
   it("requires exact option counts for game questions", () => {
@@ -277,6 +319,20 @@ describe("artifact validation", () => {
     expect(artifacts.questionnaire[0].options.el.map((option) => option.id)).toEqual(
       artifacts.questionnaire[0].options.en.map((option) => option.id),
     );
+  });
+
+  it("rejects empty and oversized summaries", async () => {
+    const raw = await makeRaw();
+    expect(() =>
+      validateGeneratedArtifacts({ ...raw, summary: { el: "  ", en: "Summary" } }, pages, counts),
+    ).toThrow(/non-empty/);
+    expect(() =>
+      validateGeneratedArtifacts(
+        { ...raw, summary: { el: "Σύνοψη", en: "x".repeat(4_001) } },
+        pages,
+        counts,
+      ),
+    ).toThrow(/4000 characters/);
   });
 
   it("rejects missing source pages, duplicate prompts, and misaligned option ids", async () => {

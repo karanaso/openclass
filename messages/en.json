@@ -302,6 +302,7 @@
     "invalidName": "Enter a name of up to 80 characters.",
     "welcome": "Welcome, {name}",
     "tabs": {
+      "summary": "Summary",
       "pdf": "Material",
       "cards": "Cards",
       "game": "Game",

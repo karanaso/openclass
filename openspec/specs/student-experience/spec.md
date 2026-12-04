@@ -88,8 +88,8 @@ The system SHALL require a display name before a student starts a lesson and SHA
 
 #### Scenario: Returning student
 
-- **WHEN** the same browser revisits the same lesson link
-- **THEN** the previously entered name is offered and can be confirmed or changed
+- **WHEN** the same browser revisits the same lesson link, including after the student session has expired or been cleared
+- **THEN** the previously entered name is offered from browser-local storage and can be confirmed or changed
 
 ### Requirement: School at student entry
 
@@ -117,17 +117,70 @@ The system SHALL require a non-empty school name before a student starts a lesso
 
 #### Scenario: Returning student
 
-- **WHEN** the same browser revisits the share link
-- **THEN** the previously entered school is offered and can be confirmed or changed
+- **WHEN** the same browser revisits the share link, including after the student session has expired or been cleared
+- **THEN** the previously entered school is offered from browser-local storage and can be confirmed or changed
+
+### Requirement: Remembered student identity
+
+The system SHALL store the student's submitted school and name in the browser's localStorage, SHALL prefill both entry fields from that stored identity on later visits, and SHALL clear the stored identity when the student chooses "Change name".
+
+#### Scenario: Save identity after entry
+
+- **WHEN** a student submits a valid school and name and the lesson opens
+- **THEN** the system saves both values in localStorage for later visits
+
+#### Scenario: Prefill on a later visit
+
+- **WHEN** the entry form is shown and localStorage contains a previously saved school and name
+- **THEN** both fields are prefilled with those values and can be confirmed or changed before starting the lesson
+
+#### Scenario: Prefill survives session expiry
+
+- **WHEN** the student session has expired or been cleared but localStorage still contains the saved school and name
+- **THEN** returning to the share link still prefills both entry fields
+
+#### Scenario: Change name forgets the identity
+
+- **WHEN** the student chooses "Change name"
+- **THEN** the student session ends and the saved school and name are removed from localStorage, so the next entry starts empty
+
+#### Scenario: Browser storage unavailable
+
+- **WHEN** localStorage cannot be read or written because of browser privacy settings, quota, or a security error
+- **THEN** the entry form remains usable, the lesson can still start, and the student is not shown a storage error
+
+#### Scenario: Invalid stored identity
+
+- **WHEN** localStorage contains malformed or incomplete identity data
+- **THEN** the system ignores those stored values and shows the entry form without them
+
+### Requirement: Student identity in the lesson header
+
+The system SHALL display the student's school and display name in the lesson header for the whole lesson.
+
+#### Scenario: Identity shown after entry
+
+- **WHEN** a lesson opens after the student submits a valid school and name
+- **THEN** the lesson header shows both the school and the student's name
+
+#### Scenario: Identity stays visible across tabs
+
+- **WHEN** the student switches between lesson tabs
+- **THEN** the school and name remain visible in the lesson header
+
+#### Scenario: Long identity values on a phone
+
+- **WHEN** the school or name is at its maximum allowed length on a narrow screen
+- **THEN** the lesson header displays both values without causing horizontal scrolling
 
 ### Requirement: Lesson tabs
 
-The system SHALL present the lesson as tabs for the source PDF, Cards, Resources, Game, Questionnaire, and Rubric in that order, SHALL select the PDF tab when the lesson opens, and SHALL show only modes that have published content, at least one approved resource, a retrievable source document, or assessable quiz or game content for the fixed Rubric tab. The Game tab SHALL be offered when the lesson has at least one game question or at least four study cards.
+The system SHALL present the lesson as tabs for Summary, the source PDF, Cards, Resources, Game, Questionnaire, and Rubric in that order, SHALL select the Summary tab when the lesson opens and a summary is available, SHALL otherwise select the first available tab, and SHALL show only modes that have a summary, published content, at least one approved resource, a retrievable source document, or assessable quiz or game content for the fixed Rubric tab. The Game tab SHALL be offered when the lesson has at least one game question or at least four study cards.
 
 #### Scenario: Available modes
 
-- **WHEN** a published lesson has cards, approved resources, game, and questionnaire content
-- **THEN** the PDF, Cards, Resources, Game, Questionnaire, and Rubric tabs are usable and no separate Video tab is offered
+- **WHEN** a published lesson has a summary, cards, approved resources, game, and questionnaire content
+- **THEN** the Summary, PDF, Cards, Resources, Game, Questionnaire, and Rubric tabs are usable and no separate Video tab is offered
 
 #### Scenario: Resources follow Cards
 
@@ -139,19 +192,24 @@ The system SHALL present the lesson as tabs for the source PDF, Cards, Resources
 - **WHEN** a lesson has only suggested or dismissed resources, or no resources at all
 - **THEN** the Resources tab is not offered
 
+#### Scenario: Summary opens first
+
+- **WHEN** a student opens a READY lesson whose summary and source document are available
+- **THEN** the Summary tab is the first tab in the tab list and is the initially selected tab, with the PDF tab immediately after it
+
 #### Scenario: PDF opens first
 
-- **WHEN** a student opens a READY lesson whose source document is available
-- **THEN** the PDF tab is the first tab in the tab list and is the initially selected tab
+- **WHEN** a student opens a READY lesson that has no summary and its source document is available
+- **THEN** the Summary tab is not offered and the PDF tab is the first tab in the tab list and is the initially selected tab
 
 #### Scenario: Lesson without source material
 
 - **WHEN** a student opens a READY lesson whose source document cannot be retrieved
-- **THEN** the PDF tab is not offered and the first available content tab is selected instead
+- **THEN** the PDF tab is not offered and the first available tab, including Summary when a summary exists, is selected instead
 
 #### Scenario: Direct tab link
 
-- **WHEN** a student opens a URL that targets a specific tab, including the Resources tab or the Rubric tab
+- **WHEN** a student opens a URL that targets a specific tab, including the Summary tab, the Resources tab, or the Rubric tab
 - **THEN** that tab opens after name entry without returning to the first tab
 
 #### Scenario: Rubric follows Questionnaire
@@ -183,6 +241,30 @@ The system SHALL present the lesson as tabs for the source PDF, Cards, Resources
 
 - **WHEN** a student opens a URL that targets the Game tab with an available game mode
 - **THEN** the Game tab opens with that mode selected after name entry
+
+### Requirement: Class link lesson summaries
+
+The system SHALL show a short preview of a lesson's summary under its title in a class share-link lesson list when the lesson is READY and has a summary, using the student's selected locale, and SHALL omit the preview for lessons without a summary.
+
+#### Scenario: Preview shown in the class list
+
+- **WHEN** a student opens a class share link and its published lessons have summaries
+- **THEN** each lesson row shows a short summary preview below the lesson title
+
+#### Scenario: Preview is shortened
+
+- **WHEN** a lesson summary is longer than the preview limit
+- **THEN** the class list shows a truncated excerpt of at most 240 characters while the lesson page keeps the full summary
+
+#### Scenario: Lesson without a summary
+
+- **WHEN** a published lesson in the class list has no summary
+- **THEN** its row still lists the lesson and shows no summary preview
+
+#### Scenario: Preview follows the interface locale
+
+- **WHEN** the student switches between Greek and English on the class page
+- **THEN** the previews use the selected locale and fall back to the lesson's primary language when that variant is unavailable
 
 ### Requirement: Locale selection and persistence
 

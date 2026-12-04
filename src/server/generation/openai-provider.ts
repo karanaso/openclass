@@ -2,7 +2,12 @@ import { z } from "zod";
 import zodToJsonSchema from "zod-to-json-schema";
 import { getEnv } from "@/lib/env";
 import { AppError } from "@/lib/errors";
-import { buildPrompt, buildResourceSuggestionPrompt, buildTopicsPrompt } from "./prompts";
+import {
+  buildPrompt,
+  buildResourceSuggestionPrompt,
+  buildSummaryPrompt,
+  buildTopicsPrompt,
+} from "./prompts";
 import type {
   ContentProvider,
   GenerationInput,
@@ -14,10 +19,12 @@ import {
   cardsArtifactSchema,
   questionsArtifactSchema,
   resourceSuggestionsArtifactSchema,
+  summaryArtifactSchema,
   topicsArtifactSchema,
   type RawCard,
   type RawQuestion,
   type RawResourceSuggestion,
+  type RawSummary,
   type RawTopics,
 } from "./schemas";
 
@@ -128,6 +135,14 @@ export class OpenAIContentProvider implements ContentProvider {
       model,
       inputTokens: usage?.input_tokens ?? Math.ceil(prompt.user.length / 4),
       outputTokens: usage?.output_tokens ?? Math.ceil(text.length / 4),
+    };
+  }
+
+  async summary(input: LessonContextInput): Promise<ProviderResult<RawSummary>> {
+    const result = await this.call("lesson_summary", summaryArtifactSchema, buildSummaryPrompt(input));
+    return {
+      items: result.parsed.summary,
+      usage: { model: result.model, inputTokens: result.inputTokens, outputTokens: result.outputTokens },
     };
   }
 

@@ -6,7 +6,14 @@ import type {
   ProviderResult,
   ResourceSuggestionInput,
 } from "./provider";
-import type { PromptPage, RawCard, RawQuestion, RawResourceSuggestion, RawTopics } from "./schemas";
+import type {
+  PromptPage,
+  RawCard,
+  RawQuestion,
+  RawResourceSuggestion,
+  RawSummary,
+  RawTopics,
+} from "./schemas";
 
 type Sentence = { pageNumber: number; text: string };
 
@@ -51,6 +58,24 @@ function unique(prompt: string, index: number, used: Set<string>): string {
 }
 
 export class MockContentProvider implements ContentProvider {
+  async summary(input: LessonContextInput): Promise<ProviderResult<RawSummary>> {
+    const sentences = collectSentences(input.pages);
+    const count = Math.min(4, sentences.length);
+    const sampled = Array.from({ length: count }, (_, index) => {
+      const position = Math.floor((index * sentences.length) / count);
+      return sentences[position].text;
+    });
+    const paragraphs: string[] = [];
+    for (let index = 0; index < sampled.length; index += 2) {
+      paragraphs.push(sampled.slice(index, index + 2).join(" "));
+    }
+    const text =
+      paragraphs.join("\n\n").slice(0, 3_900) ||
+      "This lesson introduces the main ideas from the uploaded material.";
+    const items: RawSummary = { el: text, en: text };
+    return { items, usage: usage(input.pages, items) };
+  }
+
   async cards(input: GenerationInput): Promise<ProviderResult<RawCard[]>> {
     const sentences = collectSentences(input.pages);
     const used = new Set<string>();

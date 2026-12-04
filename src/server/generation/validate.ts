@@ -1,7 +1,8 @@
 import { AppError } from "@/lib/errors";
+import { SUMMARY_MAX_CHARS } from "@/lib/summary";
 import type { LessonTopics } from "@/lib/topics";
 import type { ContentCounts, PromptPage, RawCard, RawQuestion } from "./schemas";
-import type { GeneratedArtifacts, GeneratedQuestion } from "./types";
+import type { GeneratedArtifacts, GeneratedQuestion, LocaleText } from "./types";
 
 const normalize = (value: string) =>
   value
@@ -12,6 +13,7 @@ const normalize = (value: string) =>
     .trim();
 
 export type RawArtifacts = {
+  summary: LocaleText;
   cards: RawCard[];
   questionnaire: RawQuestion[];
   game: RawQuestion[];
@@ -94,12 +96,23 @@ export function validateGeneratedArtifacts(
 
   const questionnaire = normalizeQuestions(raw.questionnaire, "questionnaire");
   const game = normalizeQuestions(raw.game, "game");
+  const summary = {
+    el: raw.summary.el.trim(),
+    en: raw.summary.en.trim(),
+  };
+  if (!summary.el || !summary.en) {
+    errors.push("summary must contain non-empty Greek and English text");
+  }
+  if (summary.el.length > SUMMARY_MAX_CHARS || summary.en.length > SUMMARY_MAX_CHARS) {
+    errors.push(`summary must be ${SUMMARY_MAX_CHARS} characters or fewer per locale`);
+  }
 
   if (errors.length > 0) {
     throw new AppError("invalid_generation", `Generated content failed validation: ${errors.slice(0, 3).join("; ")}`, 422, errors);
   }
 
   return {
+    summary,
     cards: raw.cards.map((card, index) => ({
       itemKey: card.itemKey,
       position: index,

@@ -49,6 +49,13 @@ export const rawQuestionSchema = z.discriminatedUnion("type", [
 export const cardsArtifactSchema = z.object({ cards: z.array(rawCardSchema).min(1) });
 export const questionsArtifactSchema = z.object({ questions: z.array(rawQuestionSchema).min(1) });
 
+export const summaryArtifactSchema = z.object({
+  summary: z.object({
+    el: z.string().trim().min(1).max(4_000),
+    en: z.string().trim().min(1).max(4_000),
+  }),
+});
+
 export const topicsArtifactSchema = z.object({
   topics: z.object({
     el: z.array(z.string()),
@@ -68,6 +75,7 @@ export const resourceSuggestionsArtifactSchema = z.object({
 
 export type RawCard = z.infer<typeof rawCardSchema>;
 export type RawQuestion = z.infer<typeof rawQuestionSchema>;
+export type RawSummary = z.infer<typeof summaryArtifactSchema>["summary"];
 export type RawTopics = z.infer<typeof topicsArtifactSchema>["topics"];
 export type RawResourceSuggestion = z.infer<typeof rawResourceSuggestionSchema>;
 

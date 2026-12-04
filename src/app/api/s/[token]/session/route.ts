@@ -7,18 +7,28 @@ import { hashShareToken } from "@/server/services/share-links";
 import { resolveStudentAccess } from "@/server/services/student-access";
 import {
   STUDENT_COOKIE,
-  STUDENT_NAME_COOKIE,
-  STUDENT_SCHOOL_COOKIE,
   createStudentSessionToken,
   studentCookieOptions,
-  studentNameCookieOptions,
-  studentSchoolCookieOptions,
 } from "@/server/auth/student";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const bodySchema = z.object({ name: z.string().min(1).max(200), school: z.string().max(400) });
+
+const LEGACY_IDENTITY_COOKIES = ["student_name", "student_school"] as const;
+
+function expireLegacyIdentityCookies(response: NextResponse) {
+  for (const name of LEGACY_IDENTITY_COOKIES) {
+    response.cookies.set(name, "", {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      path: "/",
+      maxAge: 0,
+    });
+  }
+}
 
 export async function POST(request: Request, context: { params: Promise<{ token: string }> }) {
   return withPublic(async () => {
@@ -49,8 +59,7 @@ export async function POST(request: Request, context: { params: Promise<{ token:
       classId: share.classId,
     });
     response.cookies.set(STUDENT_COOKIE, sessionToken, studentCookieOptions());
-    response.cookies.set(STUDENT_NAME_COOKIE, name, studentNameCookieOptions());
-    response.cookies.set(STUDENT_SCHOOL_COOKIE, school, studentSchoolCookieOptions());
+    expireLegacyIdentityCookies(response);
     return response;
   });
 }
@@ -58,15 +67,14 @@ export async function POST(request: Request, context: { params: Promise<{ token:
 export async function DELETE() {
   return withPublic(async () => {
     const response = NextResponse.json({ ok: true });
-    for (const name of [STUDENT_COOKIE, STUDENT_NAME_COOKIE, STUDENT_SCHOOL_COOKIE]) {
-      response.cookies.set(name, "", {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
-        sameSite: "lax",
-        path: "/",
-        maxAge: 0,
-      });
-    }
+    response.cookies.set(STUDENT_COOKIE, "", {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      path: "/",
+      maxAge: 0,
+    });
+    expireLegacyIdentityCookies(response);
     return response;
   });
 }

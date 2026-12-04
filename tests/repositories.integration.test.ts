@@ -12,6 +12,7 @@ let owner: User;
 let accounts: typeof import("./helpers/accounts");
 
 const artifacts: GeneratedArtifacts = {
+  summary: { el: "Σύνοψη μαθήματος", en: "Lesson summary" },
   cards: [
     {
       itemKey: "card-1",

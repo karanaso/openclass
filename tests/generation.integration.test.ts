@@ -113,6 +113,9 @@ describe("generation orchestration", () => {
       result.artifacts.questionnaire.length,
     );
     expect(await prisma.question.count({ where: { lessonId: lesson.id, mode: "GAME" } })).toBe(result.artifacts.game.length);
+    expect(updated.summary).toEqual(result.artifacts.summary);
+    expect((updated.summary as { el: string }).el.length).toBeGreaterThan(0);
+    expect((updated.summary as { en: string }).en.length).toBeGreaterThan(0);
     expect(updated.topics).toMatchObject({ el: expect.any(Array), en: expect.any(Array) });
     expect((updated.topics as { el: string[] }).el.length).toBeGreaterThan(0);
     expect(updated.topicsEdited).toBe(false);
@@ -135,6 +138,7 @@ describe("generation orchestration", () => {
     const { lesson } = await createLessonWithPages();
     const base = new mockModule.MockContentProvider();
     const failingTopics = {
+      summary: base.summary.bind(base),
       cards: base.cards.bind(base),
       questions: base.questions.bind(base),
       topics: async () => {
@@ -175,6 +179,7 @@ describe("generation orchestration", () => {
     });
     let topicCalls = 0;
     const tracking = {
+      summary: base.summary.bind(base),
       cards: base.cards.bind(base),
       questions: base.questions.bind(base),
       topics: async (input: Parameters<typeof base.topics>[0]) => {
@@ -211,11 +216,33 @@ describe("generation orchestration", () => {
     expect((await prisma.lesson.findUniqueOrThrow({ where: { id: lesson.id } })).status).toBe("READY");
   });
 
+  it("replaces the published summary on successful regeneration", async () => {
+    const { lesson } = await createLessonWithPages();
+    const base = new mockModule.MockContentProvider();
+    await orchestrator.generateLessonContent(lesson.id, { provider: base, retryDelayMs: 0 });
+
+    const replacement = {
+      summary: async () => ({
+        items: { el: "Νέα ελληνική σύνοψη", en: "New English summary" },
+        usage: { model: "mock-content-v1", inputTokens: 5, outputTokens: 4 },
+      }),
+      cards: base.cards.bind(base),
+      questions: base.questions.bind(base),
+      topics: base.topics.bind(base),
+      suggestResources: base.suggestResources.bind(base),
+    };
+
+    await orchestrator.generateLessonContent(lesson.id, { provider: replacement, retryDelayMs: 0 });
+    const updated = await prisma.lesson.findUniqueOrThrow({ where: { id: lesson.id } });
+    expect(updated.summary).toEqual({ el: "Νέα ελληνική σύνοψη", en: "New English summary" });
+  });
+
   it("retries a transient provider failure and succeeds", async () => {
     const { lesson } = await createLessonWithPages();
     const base = new mockModule.MockContentProvider();
     let calls = 0;
     const flaky = {
+      summary: base.summary.bind(base),
       cards: async (input: Parameters<typeof base.cards>[0]) => {
         calls += 1;
         if (calls === 1) throw new Error("transient failure");
@@ -246,8 +273,12 @@ describe("generation orchestration", () => {
       retryDelayMs: 0,
     });
     const previousCards = await prisma.card.count({ where: { lessonId: lesson.id } });
+    const previousSummary = (await prisma.lesson.findUniqueOrThrow({ where: { id: lesson.id } })).summary;
 
     const failing = {
+      summary: async () => {
+        throw new Error("provider is down");
+      },
       cards: async () => {
         throw new Error("provider is down");
       },
@@ -269,6 +300,7 @@ describe("generation orchestration", () => {
     const updated = await prisma.lesson.findUniqueOrThrow({ where: { id: lesson.id } });
     expect(updated.status).toBe("FAILED");
     expect(updated.failureReason).toContain("provider is down");
+    expect(updated.summary).toEqual(previousSummary);
     expect(await prisma.card.count({ where: { lessonId: lesson.id } })).toBe(previousCards);
     const job = await prisma.generationJob.findUniqueOrThrow({
       where: { lessonId_stage: { lessonId: lesson.id, stage: "GENERATE" } },

@@ -1,6 +1,6 @@
 "use client";
 
-import { Award, BookOpen, FileText, Gamepad2, Link2, ListChecks, LogOut } from "lucide-react";
+import { Award, BookOpen, FileText, Gamepad2, Link2, ListChecks, LogOut, Sparkles } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { usePathname, useRouter } from "@/i18n/navigation";
 import { useSearchParams } from "next/navigation";
@@ -10,21 +10,25 @@ import { CardDeck } from "@/components/student/card-deck";
 import { FixedRubric } from "@/components/student/fixed-rubric";
 import { GameArcade } from "@/components/student/game-arcade";
 import { LessonResources } from "@/components/student/lesson-resources";
+import { LessonSummary } from "@/components/student/lesson-summary";
 import { PdfViewer } from "@/components/student/pdf-viewer";
 import { Questionnaire } from "@/components/student/questionnaire";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { clearStudentIdentity } from "@/lib/student-identity";
 import type { StudentLessonData } from "@/server/student/lesson-data";
 
-type Tab = "pdf" | "cards" | "resources" | "game" | "quiz" | "rubric";
+type Tab = "summary" | "pdf" | "cards" | "resources" | "game" | "quiz" | "rubric";
 
 export function LessonTabs({
   token,
   studentName,
+  studentSchool = "",
   data,
 }: {
   token: string;
   studentName: string;
+  studentSchool?: string;
   data: StudentLessonData;
 }) {
   const t = useTranslations("student");
@@ -36,6 +40,7 @@ export function LessonTabs({
   const gameAvailable = data.game.length > 0 || data.cards.length >= 4;
   const quizAvailable = data.questionnaire.length > 0;
   const available: Record<Tab, boolean> = {
+    summary: Boolean(data.summary),
     pdf: Boolean(data.sourceDocument),
     cards: data.cards.length > 0,
     resources: data.resources.length > 0,
@@ -43,7 +48,7 @@ export function LessonTabs({
     quiz: quizAvailable,
     rubric: gameAvailable || quizAvailable,
   };
-  const tabOrder: Tab[] = ["pdf", "cards", "resources", "game", "quiz", "rubric"];
+  const tabOrder: Tab[] = ["summary", "pdf", "cards", "resources", "game", "quiz", "rubric"];
   const firstAvailable = tabOrder.find((tab) => available[tab]) ?? "cards";
   const [active, setActive] = useState<Tab>(requested && available[requested] ? requested : firstAvailable);
   const requestedActiveTab = requested && available[requested] ? requested : null;
@@ -65,6 +70,7 @@ export function LessonTabs({
   }
 
   async function changeName() {
+    clearStudentIdentity();
     await fetch(`/api/s/${encodeURIComponent(token)}/session`, { method: "DELETE" });
     router.refresh();
   }
@@ -72,14 +78,27 @@ export function LessonTabs({
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
+        <div className="min-w-0">
           <p className="text-xs font-semibold uppercase tracking-wide text-primary">{data.lesson.className}</p>
           <h1 className="text-2xl font-black sm:text-3xl">{data.lesson.title}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">{t("welcome", { name: studentName })}</p>
+          <p
+            className="mt-1 max-w-full break-words text-sm text-muted-foreground"
+            data-testid="student-identity"
+          >
+            {studentSchool ? (
+              <>
+                <span aria-label={t("schoolLabel")} data-testid="student-header-school">
+                  {studentSchool}
+                </span>
+                <span aria-hidden> · </span>
+              </>
+            ) : null}
+            <span data-testid="student-header-name">{t("welcome", { name: studentName })}</span>
+          </p>
         </div>
         <div className="flex items-center gap-2">
           <LocaleSwitcher />
-          <Button variant="ghost" size="sm" onClick={changeName}>
+          <Button variant="ghost" size="sm" onClick={changeName} data-testid="change-name">
             <LogOut className="h-4 w-4" aria-hidden />
             {t("changeName")}
           </Button>
@@ -91,7 +110,15 @@ export function LessonTabs({
       <div role="tablist" className="flex flex-wrap gap-2">
         {tabOrder.map((tab) => {
           if (!available[tab]) return null;
-          const icons = { pdf: FileText, cards: BookOpen, resources: Link2, game: Gamepad2, quiz: ListChecks, rubric: Award };
+          const icons = {
+            summary: Sparkles,
+            pdf: FileText,
+            cards: BookOpen,
+            resources: Link2,
+            game: Gamepad2,
+            quiz: ListChecks,
+            rubric: Award,
+          };
           const Icon = icons[tab];
           return (
             <button
@@ -112,6 +139,8 @@ export function LessonTabs({
       </div>
 
       <div>
+        {active === "summary" && data.summary ? <LessonSummary text={data.summary.text} /> : null}
+
         {active === "pdf" && data.sourceDocument ? (
           <PdfViewer token={token} url={data.sourceDocument.url} />
         ) : null}

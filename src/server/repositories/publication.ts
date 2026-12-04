@@ -62,6 +62,7 @@ export async function publishArtifacts(
         status: "READY",
         readyAt: new Date(),
         failureReason: null,
+        summary: artifacts.summary,
         ...(artifacts.topics ? { topics: artifacts.topics } : {}),
       },
     });

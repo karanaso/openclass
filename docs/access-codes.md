@@ -11,6 +11,12 @@ Students can reach a lesson in two equivalent ways:
 
 Either path shows the usual name and school form. After entry, the student gets the lesson's PDF, Cards, Resources, Game, and Questionnaire tabs. A student session is scoped to the number that was used, so opening a different number asks for the name and school again.
 
+## Remembered student details
+
+After a student starts a lesson, the browser saves the school and name in `localStorage` under `lessonlab:student-identity`. Later visits prefill both entry fields, including after the student session expires, and the lesson header shows the school and name for the whole lesson. The saved values stay in the browser and are only sent to the server when the student submits the form.
+
+Choosing **Change name** ends the student session and removes the saved school and name, so the next student on a shared device starts with empty fields.
+
 Numbers use the range `100000000`–`999999999`, so they are always exactly nine digits and never start with zero. An unused number is reported as not found and no lesson data is exposed.
 
 ## Failed-lookup lockout

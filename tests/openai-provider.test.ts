@@ -32,6 +32,24 @@ afterEach(() => {
 });
 
 describe("OpenAI provider topics and suggestions", () => {
+  it("requests a lesson summary with the strict summary schema", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      response({ summary: { el: "Σύνοψη μαθήματος", en: "Lesson summary" } }),
+    );
+
+    const provider = new OpenAIContentProvider();
+    const result = await provider.summary({ pages, sourceLocale: "en" });
+
+    expect(result.items).toEqual({ el: "Σύνοψη μαθήματος", en: "Lesson summary" });
+    expect(result.usage).toEqual({ model: "gpt-4.1-mini", inputTokens: 12, outputTokens: 7 });
+
+    const body = JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body));
+    expect(body.text.format.name).toBe("lesson_summary");
+    expect(body.text.format.strict).toBe(true);
+    expect(body.input[1].content).toContain("2-4 paragraph");
+    expect(body.input[1].content).toContain("[Page 1]");
+  });
+
   it("requests lesson topics with the strict topic schema", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       response({ topics: { el: ["Φωτοσύνθεση"], en: ["Photosynthesis"] } }),

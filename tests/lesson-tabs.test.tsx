@@ -47,9 +47,14 @@ vi.mock("@/components/student/fixed-rubric", () => ({
   FixedRubric: () => <div data-testid="fixed-rubric-mock" />,
 }));
 
+vi.mock("@/components/student/lesson-summary", () => ({
+  LessonSummary: ({ text }: { text: string }) => <div data-testid="lesson-summary-mock">{text}</div>,
+}));
+
 function data(
   sourceDocument: StudentLessonData["sourceDocument"],
   resources: StudentLessonData["resources"] = [],
+  summary: StudentLessonData["summary"] = null,
 ): StudentLessonData {
   return {
     lesson: {
@@ -62,6 +67,7 @@ function data(
       retakeEnabled: false,
       passThreshold: 60,
     },
+    summary,
     cards: [{ id: "card-1", prompt: "Question", answer: "Answer" }],
     questionnaire: [],
     game: [],
@@ -98,6 +104,69 @@ afterEach(() => {
 });
 
 describe("lesson tabs", () => {
+  it("renders the Summary tab first and selects it by default when a summary exists", () => {
+    render(
+      <LessonTabs
+        token="token"
+        studentName="Maria"
+        data={data(
+          { url: "/api/s/token/lessons/lesson-1/source", filename: "lesson.pdf" },
+          [],
+          { text: "Lesson overview" },
+        )}
+      />,
+    );
+
+    const tabs = screen.getAllByRole("tab");
+    expect(tabs.map((tab) => tab.getAttribute("data-testid"))).toEqual([
+      "tab-summary",
+      "tab-pdf",
+      "tab-cards",
+    ]);
+    expect(tabs[0]).toHaveAttribute("aria-selected", "true");
+    expect(tabs[1]).toHaveAttribute("aria-selected", "false");
+    expect(screen.getByTestId("lesson-summary-mock")).toHaveTextContent("Lesson overview");
+  });
+
+  it("respects an explicit Summary deep link", () => {
+    state.params = new URLSearchParams("tab=summary");
+    render(
+      <LessonTabs
+        token="token"
+        studentName="Maria"
+        data={data(null, [], { text: "Lesson overview" })}
+      />,
+    );
+
+    expect(screen.getByTestId("tab-summary")).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByTestId("lesson-summary-mock")).toHaveTextContent("Lesson overview");
+  });
+
+  it("falls back to the PDF tab when the summary disappears after a refresh", () => {
+    const withSummary = data(
+      { url: "/api/s/token/lessons/lesson-1/source", filename: "lesson.pdf" },
+      [],
+      { text: "Lesson overview" },
+    );
+    const { rerender } = render(
+      <LessonTabs token="token" studentName="Maria" data={withSummary} />,
+    );
+
+    expect(screen.getByTestId("tab-summary")).toHaveAttribute("aria-selected", "true");
+
+    rerender(
+      <LessonTabs
+        token="token"
+        studentName="Maria"
+        data={{ ...withSummary, summary: null }}
+      />,
+    );
+
+    expect(screen.queryByTestId("tab-summary")).not.toBeInTheDocument();
+    expect(screen.getByTestId("tab-pdf")).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByTestId("pdf-viewer-mock")).toBeInTheDocument();
+  });
+
   it("renders the PDF tab first and selects it by default", () => {
     render(
       <LessonTabs

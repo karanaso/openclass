@@ -472,18 +472,25 @@ describe("student session route", () => {
 
     const accepted = await post({ name: "Maria", school: "  1ο   Γυμνάσιο  " });
     expect(accepted.status).toBe(200);
-    const payload = (await accepted.json()) as { school: string };
-    expect(payload.school).toBe("1ο Γυμνάσιο");
-    const acceptedCookies = (accepted as unknown as { cookies: { get(name: string): { value: string } | undefined } }).cookies;
+    const payload = (await accepted.json()) as { name: string; school: string };
+    expect(payload).toMatchObject({ name: "Maria", school: "1ο Γυμνάσιο" });
+    const acceptedCookies = (
+      accepted as unknown as {
+        cookies: {
+          get(name: string): { value: string; maxAge?: number } | undefined;
+        };
+      }
+    ).cookies;
     const sessionToken = acceptedCookies.get("student_session")?.value;
     expect((await session.verifyStudentSessionToken(sessionToken!))?.school).toBe("1ο Γυμνάσιο");
-    expect(acceptedCookies.get("student_school")?.value).toBe("1ο Γυμνάσιο");
+    expect(acceptedCookies.get("student_name")).toMatchObject({ value: "", maxAge: 0 });
+    expect(acceptedCookies.get("student_school")).toMatchObject({ value: "", maxAge: 0 });
 
     expect((await post({ name: "Maria", school: "   " })).status).toBe(422);
     expect((await post({ name: "Maria", school: "a".repeat(121) })).status).toBe(422);
   });
 
-  it("clears the school cookie on logout", async () => {
+  it("clears the session and legacy identity cookies on logout", async () => {
     const response = await sessionRoute.DELETE();
     expect(response.status).toBe(200);
     const responseCookies = (
@@ -491,7 +498,11 @@ describe("student session route", () => {
         cookies: { getAll(): Array<{ name: string; maxAge: number }>; get(name: string): { maxAge: number } | undefined };
       }
     ).cookies;
-    expect(responseCookies.getAll().map((cookie) => cookie.name)).toContain("student_school");
+    expect(responseCookies.getAll().map((cookie) => cookie.name)).toEqual(
+      expect.arrayContaining(["student_session", "student_name", "student_school"]),
+    );
+    expect(responseCookies.get("student_session")?.maxAge).toBe(0);
+    expect(responseCookies.get("student_name")?.maxAge).toBe(0);
     expect(responseCookies.get("student_school")?.maxAge).toBe(0);
   });
 });
@@ -1408,6 +1419,56 @@ describe("millionaire game start errors", () => {
     expect(response.status).toBe(401);
     expect(await response.json()).toMatchObject({ error: { code: "unauthorized" } });
     expect(await prisma.attempt.count({ where: { lessonId: lesson.id, mode: "GAME" } })).toBe(0);
+  });
+});
+
+describe("lesson summary data", () => {
+  it("returns the summary variant for the selected locale", async () => {
+    const { lesson } = await createLessonFixture();
+    await prisma.lesson.update({
+      where: { id: lesson.id },
+      data: { summary: { el: "Ελληνική σύνοψη", en: "English summary" } },
+    });
+
+    const data = await lessonData.loadLessonForStudent({
+      lessonId: lesson.id,
+      locale: "en",
+      token: "test-token",
+      normalizedStudentName: "maria",
+    });
+
+    expect(data?.summary).toEqual({ text: "English summary" });
+    expect(data?.fallbackUsed).toBe(false);
+  });
+
+  it("returns no summary when the lesson has none", async () => {
+    const { lesson } = await createLessonFixture();
+    const data = await lessonData.loadLessonForStudent({
+      lessonId: lesson.id,
+      locale: "en",
+      token: "test-token",
+      normalizedStudentName: "maria",
+    });
+
+    expect(data?.summary).toBeNull();
+  });
+
+  it("falls back to the primary language when the selected variant is unavailable", async () => {
+    const { lesson } = await createLessonFixture();
+    await prisma.lesson.update({
+      where: { id: lesson.id },
+      data: { summary: { el: "Ελληνική σύνοψη" } },
+    });
+
+    const data = await lessonData.loadLessonForStudent({
+      lessonId: lesson.id,
+      locale: "en",
+      token: "test-token",
+      normalizedStudentName: "maria",
+    });
+
+    expect(data?.summary).toEqual({ text: "Ελληνική σύνοψη" });
+    expect(data?.fallbackUsed).toBe(true);
   });
 });
 

@@ -142,6 +142,7 @@ model Lesson {
   sizeBytes           Int
   pageCount           Int?
   sourceLocale        String       @default("el")
+  summary             Json?
   topics              Json?
   topicsEdited        Boolean      @default(false)
   status              LessonStatus @default(QUEUED)

@@ -7,6 +7,7 @@ Turn class PDFs into interactive lessons: study cards, a bilingual quiz bank, fo
 - Multi-tenant teacher accounts with username/password registration and super-admin controls
 - Classes, bulk PDF upload, private storage, durable background processing
 - OpenAI-generated, source-grounded content in Greek and English
+- AI-generated bilingual lesson summaries, shown as the first lesson tab and previewed in class share links
 - AI-generated bilingual lesson topics that teachers can edit
 - A fixed bilingual self-assessment rubric for every quiz and game, with optional 1–5 star student ratings
 - A student-facing Rubric tab plus a self-assessment card on quiz and game results

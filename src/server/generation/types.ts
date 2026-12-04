@@ -24,6 +24,7 @@ export type GeneratedQuestion = {
 };
 
 export type GeneratedArtifacts = {
+  summary: LocaleText;
   cards: GeneratedCard[];
   questionnaire: GeneratedQuestion[];
   game: GeneratedQuestion[];

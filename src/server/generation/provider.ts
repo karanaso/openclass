@@ -5,6 +5,7 @@ import type {
   RawCard,
   RawQuestion,
   RawResourceSuggestion,
+  RawSummary,
   RawTopics,
 } from "./schemas";
 
@@ -40,6 +41,7 @@ export type ResourceSuggestionInput = LessonContextInput & {
 };
 
 export interface ContentProvider {
+  summary(input: LessonContextInput): Promise<ProviderResult<RawSummary>>;
   cards(input: GenerationInput): Promise<ProviderResult<RawCard[]>>;
   questions(input: GenerationInput, mode: "questionnaire" | "game"): Promise<ProviderResult<RawQuestion[]>>;
   topics(input: LessonContextInput): Promise<ProviderResult<RawTopics>>;

@@ -2,12 +2,13 @@
 
 import { LogIn } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "@/i18n/navigation";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { readStudentIdentity, writeStudentIdentity } from "@/lib/student-identity";
 
 export function NameEntryForm({
   token,
@@ -25,6 +26,13 @@ export function NameEntryForm({
   const [school, setSchool] = useState(defaultSchool);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+
+  useEffect(() => {
+    const stored = readStudentIdentity();
+    if (!stored) return;
+    setName(stored.name);
+    setSchool(stored.school);
+  }, []);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -48,6 +56,11 @@ export function NameEntryForm({
         );
         return;
       }
+      const payload = (await response.json().catch(() => null)) as { name?: unknown; school?: unknown } | null;
+      writeStudentIdentity({
+        name: typeof payload?.name === "string" ? payload.name : name,
+        school: typeof payload?.school === "string" ? payload.school : school,
+      });
       router.refresh();
     } catch {
       setError(tc("error"));

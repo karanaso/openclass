@@ -58,7 +58,8 @@ test("teachers share a lesson number and students open the lesson with it", asyn
   await page.getByTestId("student-start").click();
 
   await expect(page).toHaveURL(new RegExp(`/el/s/${newCode}/lesson/`));
-  await expect(page.getByTestId("tab-pdf")).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("tab-summary")).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("tab-pdf")).toBeVisible();
   await expect(page.getByTestId("tab-cards")).toBeVisible();
 
   await page.goto(`/el/s/${firstCode}`);

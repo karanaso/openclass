@@ -2,6 +2,7 @@ import type { Prisma, QuestionType, ResourceKind } from "@prisma/client";
 import { prisma } from "@/server/db";
 import { getStorage } from "@/server/storage";
 import type { Locale } from "@/lib/locale";
+import { parseLessonSummary, pickSummaryText } from "@/lib/summary";
 import { getLessonQuestionnaireSummary, type ClassSummary } from "./class-summary";
 
 export type StudentOption = { id: string; text: string };
@@ -115,6 +116,14 @@ export async function loadLessonForStudent(input: {
   const primary = lesson.sourceLocale;
   let fallbackUsed = false;
 
+  const parsedSummary = parseLessonSummary(lesson.summary);
+  let summary: { text: string } | null = null;
+  if (parsedSummary) {
+    const picked = pickSummaryText(parsedSummary, input.locale, primary as Locale);
+    if (picked.fallback) fallbackUsed = true;
+    if (picked.text) summary = { text: picked.text };
+  }
+
   const cards: StudentCard[] = lesson.cards
     .map((card) => {
       const { translation, fallback } = pickTranslation(card.translations, input.locale, primary);
@@ -205,6 +214,7 @@ export async function loadLessonForStudent(input: {
       retakeEnabled: lesson.retakeEnabled,
       passThreshold: lesson.passThreshold,
     },
+    summary,
     cards,
     questionnaire,
     game,

@@ -9,7 +9,9 @@ import { Alert } from "@/components/ui/alert";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Link } from "@/i18n/navigation";
 import { isLessonAccessCode } from "@/lib/lesson-code";
-import { getStoredStudentName, getStoredStudentSchool, getStudentSession } from "@/server/auth/student";
+import { normalizeLocale } from "@/lib/locale";
+import { parseLessonSummary, pickSummaryText, summaryPreview } from "@/lib/summary";
+import { getStudentSession } from "@/server/auth/student";
 import { clientIpFromHeaders } from "@/server/auth/rate-limit";
 import { hashShareToken } from "@/server/services/share-links";
 import { resolveAccessCodeWithThrottle, resolveStudentAccess } from "@/server/services/student-access";
@@ -52,8 +54,6 @@ export default async function ShareLandingPage({
   }
 
   const session = await getStudentSession();
-  const storedName = await getStoredStudentName();
-  const storedSchool = await getStoredStudentSchool();
   const sessionMatches = Boolean(session && session.tokenHash === hashShareToken(token));
 
   if (share && share.lessonId && sessionMatches) {
@@ -98,8 +98,8 @@ export default async function ShareLandingPage({
                   <h2 className="mb-4 text-lg font-semibold">{t("nameTitle")}</h2>
                   <NameEntryForm
                     token={token}
-                    defaultName={session?.name ?? storedName ?? ""}
-                    defaultSchool={session?.school ?? storedSchool ?? ""}
+                    defaultName={session?.name ?? ""}
+                    defaultSchool={session?.school ?? ""}
                   />
                 </CardContent>
               ) : share.class ? (
@@ -111,19 +111,42 @@ export default async function ShareLandingPage({
                     </p>
                   ) : (
                     <div className="grid gap-2">
-                      {share.class.lessons.map((lesson) => (
-                        <Link
-                          key={lesson.id}
-                          href={`/s/${token}/lesson/${lesson.id}`}
-                          className="flex items-center justify-between rounded-xl border bg-card px-4 py-3 hover:bg-secondary"
-                        >
-                          <span className="flex items-center gap-2 font-medium">
-                            <BookOpen className="h-4 w-4 text-primary" aria-hidden />
-                            {lesson.title}
-                          </span>
-                          <span className="text-xs text-muted-foreground">{lesson.pageCount ?? 0}</span>
-                        </Link>
-                      ))}
+                      {share.class.lessons.map((lesson) => {
+                        const parsedSummary = parseLessonSummary(lesson.summary);
+                        const pickedSummary = parsedSummary
+                          ? pickSummaryText(
+                              parsedSummary,
+                              normalizeLocale(locale),
+                              normalizeLocale(lesson.sourceLocale),
+                            )
+                          : null;
+                        const preview = pickedSummary ? summaryPreview(pickedSummary.text) : null;
+
+                        return (
+                          <Link
+                            key={lesson.id}
+                            href={`/s/${token}/lesson/${lesson.id}`}
+                            data-testid={`class-lesson-${lesson.id}`}
+                            className="block rounded-xl border bg-card px-4 py-3 hover:bg-secondary"
+                          >
+                            <span className="flex items-center justify-between gap-3">
+                              <span className="flex items-center gap-2 font-medium">
+                                <BookOpen className="h-4 w-4 text-primary" aria-hidden />
+                                {lesson.title}
+                              </span>
+                              <span className="text-xs text-muted-foreground">{lesson.pageCount ?? 0}</span>
+                            </span>
+                            {preview ? (
+                              <span
+                                data-testid={`class-lesson-summary-${lesson.id}`}
+                                className="mt-1 block text-sm text-muted-foreground"
+                              >
+                                {preview}
+                              </span>
+                            ) : null}
+                          </Link>
+                        );
+                      })}
                     </div>
                   )}
                 </CardContent>

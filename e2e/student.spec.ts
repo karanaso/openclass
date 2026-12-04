@@ -1,8 +1,9 @@
 import { createHash, randomBytes } from "node:crypto";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
+import { Prisma } from "@prisma/client";
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import { createOwnedClass, loginAsTeacher, prismaClient } from "./helpers";
 
@@ -73,9 +74,19 @@ test("students can learn, play, and be assessed from a share link", async ({ pag
   const token = lessonUrl.split("/s/")[1].split("/")[0];
   const lessonId = lessonUrl.split("/lesson/")[1];
 
-  // The source PDF is the first tab and opens by default.
+  const identity = page.getByTestId("student-identity");
+  await expect(identity).toContainText("1ο Γυμνάσιο");
+  await expect(identity).toContainText(`Μαθήτρια ${suffix}`);
+
+  // The generated Summary is the first tab and opens by default for a new lesson.
   const sourceUrl = `/api/s/${token}/lessons/${lessonId}/source`;
-  await expect(page.getByRole("tab").first()).toHaveAttribute("data-testid", "tab-pdf");
+  await expect(page.getByRole("tab").first()).toHaveAttribute("data-testid", "tab-summary");
+  await expect(page.getByTestId("tab-summary")).toHaveAttribute("aria-selected", "true");
+  expect((await page.getByTestId("lesson-summary").innerText()).trim().length).toBeGreaterThan(0);
+
+  // The source PDF remains available as the second tab.
+  await page.getByTestId("tab-pdf").click();
+  await expect(page).toHaveURL(/[?&]tab=pdf/);
   await expect(page.getByTestId("tab-pdf")).toHaveAttribute("aria-selected", "true");
   await expect(page.getByTestId("pdf-frame")).toHaveAttribute("src", sourceUrl);
   await expect(page.getByTestId("pdf-fullscreen")).toBeVisible();
@@ -111,6 +122,8 @@ test("students can learn, play, and be assessed from a share link", async ({ pag
   // Cards
   await page.getByTestId("tab-cards").click();
   await expect(page).toHaveURL(/[?&]tab=cards/);
+  await expect(identity).toContainText("1ο Γυμνάσιο");
+  await expect(identity).toContainText(`Μαθήτρια ${suffix}`);
   await expect(page.getByTestId("card-deck")).toBeVisible();
   const firstCard = await page.getByTestId("card-text").textContent();
   await page.getByTestId("card-face").click();
@@ -221,6 +234,14 @@ test("students can learn, play, and be assessed from a share link", async ({ pag
     expect(overflow).toBe(true);
   }
 
+  // The identity is stored in localStorage, and the legacy name/school cookies are gone.
+  expect(await page.evaluate(() => window.localStorage.getItem("lessonlab:student-identity"))).toBe(
+    JSON.stringify({ name: `Μαθήτρια ${suffix}`, school: "1ο Γυμνάσιο" }),
+  );
+  const studentCookies = await page.context().cookies();
+  expect(studentCookies.some((cookie) => cookie.name === "student_school")).toBe(false);
+  expect(studentCookies.some((cookie) => cookie.name === "student_name")).toBe(false);
+
   // A returning browser is offered the stored name and school even after the session cookie is gone.
   await page.context().clearCookies({ name: "student_session" });
   await page.goto(shareUrl);
@@ -313,6 +334,38 @@ test("requires the school above the name and remembers it", async ({ page }) => 
   await expect(page.getByTestId("student-school")).toHaveValue("1ο Γυμνάσιο");
   await expect(page.getByTestId("student-name")).toHaveValue("Μαθήτρια");
 
+  // The lesson header shows both identity values.
+  await page.getByTestId("student-start").click();
+  await expect(page).toHaveURL(new RegExp(`/s/${token}/lesson/${lessonId}`));
+  const identity = page.getByTestId("student-identity");
+  await expect(identity).toContainText("1ο Γυμνάσιο");
+  await expect(identity).toContainText("Μαθήτρια");
+
+  // Change name forgets the saved identity and returns to an empty form.
+  await page.getByTestId("change-name").click();
+  await expect(page).toHaveURL(new RegExp(`/s/${token}$`));
+  await expect(page.getByTestId("student-school")).toHaveValue("");
+  await expect(page.getByTestId("student-name")).toHaveValue("");
+  expect(await page.evaluate(() => window.localStorage.getItem("lessonlab:student-identity"))).toBeNull();
+  const cookies = await page.context().cookies();
+  expect(cookies.some((cookie) => cookie.name === "student_session")).toBe(false);
+
+  // Re-entering saves a new identity, and long values stay inside the phone layout.
+  const longSchool = "Σ".repeat(120);
+  const longName = "Μ".repeat(80);
+  await page.getByTestId("student-school").fill(longSchool);
+  await page.getByTestId("student-name").fill(longName);
+  await page.getByTestId("student-start").click();
+  await expect(page).toHaveURL(new RegExp(`/s/${token}/lesson/${lessonId}`));
+  await expect(page.getByTestId("student-header-school")).toHaveText(longSchool);
+  await expect(page.getByTestId("student-header-name")).toContainText(longName);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
+  expect(overflow).toBe(true);
+  expect(await page.evaluate(() => window.localStorage.getItem("lessonlab:student-identity"))).toBe(
+    JSON.stringify({ name: longName, school: longSchool }),
+  );
+
   await page.request.delete(`/api/admin/classes/${classId}`, { data: { confirm: true } });
 });
 
@@ -388,6 +441,60 @@ test("recovers a stale student session on the game tab", async ({ page }) => {
 
     await page.getByTestId("game-reenter-name").click();
     await expect(page.getByTestId("student-name")).toBeVisible();
+  } finally {
+    if (classId) await prisma.class.delete({ where: { id: classId } }).catch(() => undefined);
+    await prisma.$disconnect();
+  }
+});
+
+test("keeps the PDF first for a lesson without a summary", async ({ page }) => {
+  test.setTimeout(120_000);
+  const suffix = Date.now().toString(36);
+  const prisma = prismaClient();
+  let classId: string | null = null;
+
+  try {
+    const classroom = await createOwnedClass(prisma, { name: `No summary class ${suffix}` });
+    classId = classroom.id;
+    const storageKey = `lessons/${suffix}/original.pdf`;
+    const lesson = await prisma.lesson.create({
+      data: {
+        classId: classroom.id,
+        accessCode: String(100000000 + Math.floor(Math.random() * 900000000)),
+        title: `No summary lesson ${suffix}`,
+        originalFilename: `${suffix}.pdf`,
+        storageKey,
+        checksum: `no-summary-${suffix}`,
+        sizeBytes: 100,
+        pageCount: 1,
+        sourceLocale: "en",
+        status: "READY",
+        passThreshold: 60,
+        summary: { el: "Προσωρινή σύνοψη", en: "Temporary summary" },
+      },
+    });
+    await prisma.lesson.update({ where: { id: lesson.id }, data: { summary: Prisma.DbNull } });
+
+    const storageRoot = process.env.STORAGE_ROOT || "./data";
+    const pdfPath = path.join(storageRoot, storageKey);
+    await mkdir(path.dirname(pdfPath), { recursive: true });
+    await writeFile(pdfPath, "%PDF-1.4\n%%EOF\n");
+
+    await loginAsTeacher(page);
+    const response = await page.request.post("/api/admin/share-links", { data: { lessonId: lesson.id } });
+    expect(response.ok()).toBeTruthy();
+    const { token } = (await response.json()) as { token: string };
+
+    await page.goto(`/el/s/${token}`);
+    await page.getByTestId("student-school").fill("1ο Γυμνάσιο");
+    await page.getByTestId("student-name").fill("Μαθήτρια");
+    await page.getByTestId("student-start").click();
+    await expect(page).toHaveURL(/\/el\/s\/.+\/lesson\//);
+
+    await expect(page.getByTestId("tab-summary")).toHaveCount(0);
+    await expect(page.getByRole("tab").first()).toHaveAttribute("data-testid", "tab-pdf");
+    await expect(page.getByTestId("tab-pdf")).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByTestId("pdf-frame")).toBeVisible();
   } finally {
     if (classId) await prisma.class.delete({ where: { id: classId } }).catch(() => undefined);
     await prisma.$disconnect();
