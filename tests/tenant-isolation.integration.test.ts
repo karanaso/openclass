@@ -37,7 +37,7 @@ beforeAll(async () => {
   resetEnvCache();
   await closeRedis();
 
-  prisma = (await import("@/server/db")).prisma;
+  prisma = (await import("@/server/db")).getPostgresClientForTests();
   classes = await import("@/server/services/classes");
   cards = await import("@/server/services/cards");
   questions = await import("@/server/services/questions");

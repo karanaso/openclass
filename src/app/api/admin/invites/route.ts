@@ -15,7 +15,7 @@ export async function POST(request: Request) {
   return withSuperAdmin(
     request,
     async ({ session }) => {
-      const created = await createRegistrationInvite(session.userId);
+      const created = await createRegistrationInvite(session.userId, undefined, new URL(request.url).origin);
       return json(created, 201);
     },
     { mutation: true },

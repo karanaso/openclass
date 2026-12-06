@@ -26,7 +26,7 @@ beforeAll(async () => {
   process.env.AI_PROVIDER = "mock";
   process.env.STORAGE_ROOT = storageRoot;
   resetEnvCache();
-  prisma = (await import("@/server/db")).prisma;
+  prisma = (await import("@/server/db")).getPostgresClientForTests();
   accounts = await import("./helpers/accounts");
   owner = await accounts.createTestUser(prisma);
   results = await import("@/server/services/results");
@@ -386,6 +386,78 @@ describe("results analytics", () => {
     const attempt = await prisma.attempt.findFirstOrThrow({ where: { lessonId: lessonA.id, normalizedStudentName: "maria" } });
     await expect(results.getAttemptForStudent(lessonA.id, attempt.id, "maria")).resolves.toBeTruthy();
     await expect(results.getAttemptForStudent(lessonA.id, attempt.id, "nikos")).rejects.toMatchObject({ code: "not_found" });
+  });
+});
+
+describe("lesson dashboard summary", () => {
+  it("summarizes completed attempts, excludes practice from graded figures, and counts self-assessments", async () => {
+    const { lessonA } = await seed();
+    const maria = await prisma.attempt.findFirstOrThrow({
+      where: { lessonId: lessonA.id, normalizedStudentName: "maria", mode: "QUESTIONNAIRE" },
+    });
+    const millionaire = await createGameAttempt(lessonA.id, {
+      studentName: "Maria",
+      normalizedStudentName: "maria",
+      gameKind: "MILLIONAIRE",
+      percentage: 80,
+    });
+    await createGameAttempt(lessonA.id, {
+      studentName: "Nikos",
+      normalizedStudentName: "nikos",
+      gameKind: "MEMORY_MATCH",
+      percentage: 100,
+    });
+    await createSelfAssessment(lessonA.id, maria.id, 4);
+    await createSelfAssessment(lessonA.id, millionaire.id, 5);
+
+    const summary = await results.getLessonDashboardSummary(owner.id, lessonA.id);
+
+    expect(summary).toEqual({
+      attempts: 5,
+      uniqueStudents: 3,
+      average: 58,
+      passRate: 50,
+      practiceCount: 1,
+      selfAssessment: { submitted: 2, eligible: 5, participation: 40 },
+    });
+  });
+
+  it("returns null figures and no participation for an empty lesson", async () => {
+    const classroom = await accounts.createOwnedClass(prisma, owner.id, { name: "Empty dashboard" });
+    const lesson = await prisma.lesson.create({
+      data: {
+        classId: classroom.id,
+        accessCode: nextTestAccessCode(),
+        title: "Empty lesson",
+        originalFilename: "empty.pdf",
+        storageKey: "lessons/empty/original.pdf",
+        checksum: `empty-${Math.random()}`,
+        sizeBytes: 1,
+        pageCount: 1,
+        status: "READY",
+        sourceLocale: "en",
+      },
+    });
+
+    const summary = await results.getLessonDashboardSummary(owner.id, lesson.id);
+
+    expect(summary).toEqual({
+      attempts: 0,
+      uniqueStudents: 0,
+      average: null,
+      passRate: null,
+      practiceCount: 0,
+      selfAssessment: { submitted: 0, eligible: 0, participation: null },
+    });
+  });
+
+  it("rejects a lesson owned by another teacher", async () => {
+    const { lessonA } = await seed();
+    const otherOwner = await accounts.createTestUser(prisma);
+
+    await expect(results.getLessonDashboardSummary(otherOwner.id, lessonA.id)).rejects.toMatchObject({
+      code: "not_found",
+    });
   });
 });
 

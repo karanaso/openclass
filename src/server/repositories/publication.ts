@@ -1,5 +1,5 @@
 import type { PrismaClient } from "@prisma/client";
-import { prisma as defaultPrisma } from "../db";
+import { getPrisma } from "../db";
 import type { GeneratedArtifacts, GeneratedQuestion } from "../generation/types";
 
 function questionRows(lessonId: string, mode: "QUESTIONNAIRE" | "GAME", questions: GeneratedQuestion[]) {
@@ -25,8 +25,9 @@ function questionRows(lessonId: string, mode: "QUESTIONNAIRE" | "GAME", question
 export async function publishArtifacts(
   lessonId: string,
   artifacts: GeneratedArtifacts,
-  db: PrismaClient = defaultPrisma,
+  db?: PrismaClient,
 ) {
+  db = db ?? (await getPrisma());
   return db.$transaction(async (tx) => {
     await tx.card.deleteMany({ where: { lessonId } });
     await tx.question.deleteMany({ where: { lessonId } });

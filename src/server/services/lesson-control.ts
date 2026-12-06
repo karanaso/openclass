@@ -1,5 +1,5 @@
 import type { PrismaClient } from "@prisma/client";
-import { prisma as defaultPrisma } from "@/server/db";
+import { getPrisma } from "@/server/db";
 import { enqueueStage, removeJobsForLesson } from "@/server/queue";
 import { getStorage, type LocalStorage } from "@/server/storage";
 import { requireOwnedLesson } from "@/server/repositories/ownership";
@@ -7,12 +7,13 @@ import { requireOwnedLesson } from "@/server/repositories/ownership";
 export async function retryLesson(
   ownerId: string,
   lessonId: string,
-  db: PrismaClient = defaultPrisma,
+  db?: PrismaClient,
   queue: { enqueue: typeof enqueueStage; remove: typeof removeJobsForLesson } = {
     enqueue: enqueueStage,
     remove: removeJobsForLesson,
   },
 ) {
+  db = db ?? (await getPrisma());
   const lesson = await requireOwnedLesson(ownerId, lessonId, db);
 
   const version = lesson.jobVersion + 1;
@@ -27,9 +28,11 @@ export async function retryLesson(
 export async function cancelLesson(
   ownerId: string,
   lessonId: string,
-  db: PrismaClient = defaultPrisma,
-  storage: LocalStorage = getStorage(),
+  db?: PrismaClient,
+  storage?: LocalStorage,
 ) {
+  db = db ?? (await getPrisma());
+  storage = storage ?? (await getStorage());
   await requireOwnedLesson(ownerId, lessonId, db);
   const lesson = await db.lesson.findUniqueOrThrow({ where: { id: lessonId } });
 
@@ -52,9 +55,11 @@ export async function cancelLesson(
 export async function deleteLesson(
   ownerId: string,
   lessonId: string,
-  db: PrismaClient = defaultPrisma,
-  storage: LocalStorage = getStorage(),
+  db?: PrismaClient,
+  storage?: LocalStorage,
 ) {
+  db = db ?? (await getPrisma());
+  storage = storage ?? (await getStorage());
   await requireOwnedLesson(ownerId, lessonId, db);
   await db.lesson.delete({ where: { id: lessonId } });
   await storage.deletePrefix(`lessons/${lessonId}`);

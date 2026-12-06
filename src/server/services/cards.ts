@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { PrismaClient } from "@prisma/client";
-import { prisma as defaultPrisma } from "@/server/db";
+import { getPrisma } from "@/server/db";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import { requireOwnedLesson } from "@/server/repositories/ownership";
 
@@ -66,8 +66,9 @@ function toLessonCard(card: CardWithTranslations): LessonCard {
 export async function listLessonCards(
   ownerId: string,
   lessonId: string,
-  db: PrismaClient = defaultPrisma,
+  db?: PrismaClient,
 ): Promise<LessonCard[]> {
+  db = db ?? (await getPrisma());
   await requireOwnedLesson(ownerId, lessonId, db);
   const cards = await db.card.findMany({
     where: { lessonId },
@@ -82,8 +83,9 @@ export async function updateCardTranslations(
   lessonId: string,
   cardId: string,
   input: unknown,
-  db: PrismaClient = defaultPrisma,
+  db?: PrismaClient,
 ): Promise<LessonCard> {
+  db = db ?? (await getPrisma());
   const parsed = cardUpdateSchema.parse(input);
 
   return db.$transaction(async (tx) => {
@@ -120,8 +122,9 @@ export async function createCard(
   ownerId: string,
   lessonId: string,
   input: unknown,
-  db: PrismaClient = defaultPrisma,
+  db?: PrismaClient,
 ): Promise<LessonCard> {
+  db = db ?? (await getPrisma());
   const parsed = cardCreateSchema.parse(input);
 
   return db.$transaction(async (tx) => {

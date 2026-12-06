@@ -18,7 +18,7 @@ beforeAll(async () => {
   process.env.AUTH_SECRET = "a".repeat(40);
   resetEnvCache();
 
-  prisma = (await import("@/server/db")).prisma;
+  prisma = (await import("@/server/db")).getPostgresClientForTests();
   accounts = await import("./helpers/accounts");
   owner = await accounts.createTestUser(prisma);
   cookie = await accounts.sessionCookieFor(owner);

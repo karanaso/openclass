@@ -44,7 +44,7 @@ beforeAll(async () => {
   await redis.closeRedis();
   queueModule = await import("@/server/queue");
   await queueModule.closeLessonQueue();
-  prisma = (await import("@/server/db")).prisma;
+  prisma = (await import("@/server/db")).getPostgresClientForTests();
   accounts = await import("./helpers/accounts");
   owner = await accounts.createTestUser(prisma);
   share = await import("@/server/services/share-links");
@@ -198,7 +198,7 @@ async function addCards(lessonId: string, count: number) {
 describe("lesson source document", () => {
   it("exposes a share-scoped source URL when the PDF exists", async () => {
     const { lesson } = await createLessonFixture();
-    await getStorage().put(lesson.storageKey, new Uint8Array([37, 80, 68, 70]));
+    await (await getStorage()).put(lesson.storageKey, new Uint8Array([37, 80, 68, 70]));
 
     const data = await lessonData.loadLessonForStudent({
       lessonId: lesson.id,
@@ -225,6 +225,145 @@ describe("lesson source document", () => {
     });
 
     expect(data?.sourceDocument).toBeNull();
+  });
+});
+
+describe("rubric attempt selection", () => {
+  it("uses the latest completed quiz or game attempt, ordered by completion time", async () => {
+    const { lesson } = await createLessonFixture();
+    const base = {
+      lessonId: lesson.id,
+      studentName: "Maria",
+      normalizedStudentName: "maria",
+      studentSchool: "School A",
+      locale: "el",
+      score: 1,
+      maxScore: 1,
+      percentage: 100,
+      passed: true,
+      durationMs: 1000,
+    };
+    const olderQuiz = await prisma.attempt.create({
+      data: {
+        ...base,
+        mode: "QUESTIONNAIRE",
+        completedAt: new Date(Date.now() - 60_000),
+      },
+    });
+    const newerGame = await prisma.attempt.create({
+      data: {
+        ...base,
+        mode: "GAME",
+        gameKind: "MILLIONAIRE",
+        completedAt: new Date(),
+      },
+    });
+
+    const data = await lessonData.loadLessonForStudent({
+      lessonId: lesson.id,
+      locale: "el",
+      token: "raw-token",
+      normalizedStudentName: "maria",
+    });
+
+    expect(data?.rubricAttempt).toEqual({
+      attemptId: newerGame.id,
+      mode: "GAME",
+      gameKind: "MILLIONAIRE",
+      completedAt: newerGame.completedAt?.toISOString(),
+    });
+    expect(data?.existingResult?.attemptId).toBe(olderQuiz.id);
+  });
+
+  it("returns no rubric attempt when the student has none and ignores another student's attempt", async () => {
+    const { lesson } = await createLessonFixture();
+    await prisma.attempt.create({
+      data: {
+        lessonId: lesson.id,
+        studentName: "Nikos",
+        normalizedStudentName: "nikos",
+        studentSchool: "School B",
+        mode: "QUESTIONNAIRE",
+        locale: "el",
+        score: 1,
+        maxScore: 1,
+        percentage: 100,
+        passed: true,
+        durationMs: 1000,
+        completedAt: new Date(),
+      },
+    });
+    await prisma.attempt.create({
+      data: {
+        lessonId: lesson.id,
+        studentName: "Maria",
+        normalizedStudentName: "maria",
+        studentSchool: "School A",
+        mode: "QUESTIONNAIRE",
+        locale: "el",
+        score: 0,
+        maxScore: 1,
+        percentage: 0,
+        passed: false,
+        durationMs: 0,
+        completedAt: null,
+      },
+    });
+
+    const data = await lessonData.loadLessonForStudent({
+      lessonId: lesson.id,
+      locale: "el",
+      token: "raw-token",
+      normalizedStudentName: "maria",
+    });
+
+    expect(data?.rubricAttempt).toBeNull();
+  });
+
+  it("still selects the student's own completed attempt when another student has a newer one", async () => {
+    const { lesson } = await createLessonFixture();
+    const own = await prisma.attempt.create({
+      data: {
+        lessonId: lesson.id,
+        studentName: "Maria",
+        normalizedStudentName: "maria",
+        studentSchool: "School A",
+        mode: "GAME",
+        gameKind: "SURVIVAL",
+        locale: "el",
+        score: 1,
+        maxScore: 1,
+        percentage: 100,
+        passed: true,
+        durationMs: 1000,
+        completedAt: new Date(Date.now() - 60_000),
+      },
+    });
+    await prisma.attempt.create({
+      data: {
+        lessonId: lesson.id,
+        studentName: "Nikos",
+        normalizedStudentName: "nikos",
+        studentSchool: "School B",
+        mode: "QUESTIONNAIRE",
+        locale: "el",
+        score: 1,
+        maxScore: 1,
+        percentage: 100,
+        passed: true,
+        durationMs: 1000,
+        completedAt: new Date(),
+      },
+    });
+
+    const data = await lessonData.loadLessonForStudent({
+      lessonId: lesson.id,
+      locale: "el",
+      token: "raw-token",
+      normalizedStudentName: "maria",
+    });
+
+    expect(data?.rubricAttempt?.attemptId).toBe(own.id);
   });
 });
 

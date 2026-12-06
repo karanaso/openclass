@@ -39,10 +39,12 @@ export function SelfAssessmentForm({
   token,
   lessonId,
   attemptId,
+  embedded = false,
 }: {
   token: string;
   lessonId: string;
   attemptId: string;
+  embedded?: boolean;
 }) {
   const t = useTranslations("student.selfAssessment");
   const locale = useLocale();
@@ -193,15 +195,17 @@ export function SelfAssessmentForm({
 
   return (
     <StagePanel className="space-y-4 p-5" data-testid="self-assessment-form">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <h3 className="font-bold">{t("form.title")}</h3>
-          <p className="text-sm text-muted-foreground">{t("form.intro")}</p>
+      {!embedded ? (
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h3 className="font-bold">{t("form.title")}</h3>
+            <p className="text-sm text-muted-foreground">{t("form.intro")}</p>
+          </div>
+          <Badge variant="secondary" className="rounded-full">
+            {t("form.optional")}
+          </Badge>
         </div>
-        <Badge variant="secondary" className="rounded-full">
-          {t("form.optional")}
-        </Badge>
-      </div>
+      ) : null}
 
       {error === "lookup" ? <Alert variant="warning">{t("form.lookupFailed")}</Alert> : null}
       {error === "submit" ? <Alert variant="error">{t("form.failed")}</Alert> : null}
@@ -269,9 +273,11 @@ export function SelfAssessmentForm({
         >
           {submitting ? t("form.submitting") : t("form.submit")}
         </Button>
-        <Button variant="ghost" onClick={() => setHidden(true)} data-testid="self-assessment-skip">
-          {t("form.skip")}
-        </Button>
+        {!embedded ? (
+          <Button variant="ghost" onClick={() => setHidden(true)} data-testid="self-assessment-skip">
+            {t("form.skip")}
+          </Button>
+        ) : null}
         {!complete ? <p className="text-xs text-muted-foreground">{t("form.incomplete")}</p> : null}
       </div>
     </StagePanel>

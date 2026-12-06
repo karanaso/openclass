@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
     generate: vi.fn(),
   },
   lessonUpdateMany: vi.fn(),
+  db: { lesson: { updateMany: vi.fn() } },
 }));
 
 vi.mock("bullmq", () => {
@@ -31,11 +32,10 @@ vi.mock("@/lib/env", () => ({
 vi.mock("@/server/redis", () => ({ getRedis: () => ({}) }));
 vi.mock("@/server/queue", () => ({ LESSON_QUEUE: "lesson-pipeline" }));
 vi.mock("@/server/db", () => ({
-  prisma: {
-    lesson: { updateMany: mocks.lessonUpdateMany },
-    $disconnect: vi.fn(),
-  },
+  getPrismaForTenant: vi.fn(async () => mocks.db),
+  resetPrismaClients: vi.fn(async () => undefined),
 }));
+vi.mock("@/server/storage", () => ({ getStorageForTenant: vi.fn(() => ({})) }));
 vi.mock("@/worker/processors/extract", () => ({ processExtract: mocks.processes.extract }));
 vi.mock("@/worker/processors/generate", () => ({ processGenerate: mocks.processes.generate }));
 
@@ -56,6 +56,7 @@ beforeEach(() => {
   mocks.handlers = {};
   for (const mock of Object.values(mocks.processes)) mock.mockReset().mockResolvedValue(undefined);
   mocks.lessonUpdateMany.mockReset().mockResolvedValue({ count: 1 });
+  mocks.db.lesson.updateMany.mockReset().mockResolvedValue({ count: 1 });
 });
 
 describe("pipeline worker dispatch", () => {
@@ -64,10 +65,16 @@ describe("pipeline worker dispatch", () => {
     expect(mocks.processor).not.toBeNull();
 
     await mocks.processor!(job("extract"));
-    expect(mocks.processes.extract).toHaveBeenCalledWith(expect.objectContaining({ stage: "extract" }));
+    expect(mocks.processes.extract).toHaveBeenCalledWith(
+      expect.objectContaining({ stage: "extract" }),
+      expect.objectContaining({ db: mocks.db }),
+    );
 
     await mocks.processor!(job("generate"));
-    expect(mocks.processes.generate).toHaveBeenCalledWith(expect.objectContaining({ stage: "generate" }));
+    expect(mocks.processes.generate).toHaveBeenCalledWith(
+      expect.objectContaining({ stage: "generate" }),
+      expect.objectContaining({ db: mocks.db }),
+    );
   });
 
   it("ignores a retired stage left in the queue", async () => {
@@ -83,7 +90,7 @@ describe("pipeline worker dispatch", () => {
     expect(failed).toBeDefined();
 
     await failed({ ...job("generate"), attemptsMade: 3 }, new Error("generation failed"));
-    expect(mocks.lessonUpdateMany).toHaveBeenCalledWith({
+    expect(mocks.db.lesson.updateMany).toHaveBeenCalledWith({
       where: { id: "lesson-1", status: { not: "CANCELLED" } },
       data: { status: "FAILED", failureReason: "generation failed" },
     });

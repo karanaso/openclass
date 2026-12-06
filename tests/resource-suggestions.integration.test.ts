@@ -19,7 +19,7 @@ beforeAll(async () => {
   process.env.OPENAI_API_KEY = "test-key";
   resetEnvCache();
 
-  prisma = (await import("@/server/db")).prisma;
+  prisma = (await import("@/server/db")).getPostgresClientForTests();
   accounts = await import("./helpers/accounts");
   owner = await accounts.createTestUser(prisma);
   cookie = await accounts.sessionCookieFor(owner);

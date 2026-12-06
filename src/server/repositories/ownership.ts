@@ -1,12 +1,13 @@
 import type { PrismaClient } from "@prisma/client";
-import { prisma as defaultPrisma } from "@/server/db";
+import { getPrisma } from "@/server/db";
 import { NotFoundError } from "@/lib/errors";
 
 export async function requireOwnedClass(
   ownerId: string,
   classId: string,
-  db: PrismaClient = defaultPrisma,
+  db?: PrismaClient,
 ) {
+  db = db ?? (await getPrisma());
   const classroom = await db.class.findFirst({ where: { id: classId, ownerId } });
   if (!classroom) throw new NotFoundError("Class not found");
   return classroom;
@@ -15,8 +16,9 @@ export async function requireOwnedClass(
 export async function requireOwnedLesson(
   ownerId: string,
   lessonId: string,
-  db: PrismaClient = defaultPrisma,
+  db?: PrismaClient,
 ) {
+  db = db ?? (await getPrisma());
   const lesson = await db.lesson.findFirst({
     where: { id: lessonId, class: { ownerId } },
   });
@@ -27,8 +29,9 @@ export async function requireOwnedLesson(
 export async function requireOwnedAttempt(
   ownerId: string,
   attemptId: string,
-  db: PrismaClient = defaultPrisma,
+  db?: PrismaClient,
 ) {
+  db = db ?? (await getPrisma());
   const attempt = await db.attempt.findFirst({
     where: { id: attemptId, lesson: { class: { ownerId } } },
   });
@@ -39,8 +42,9 @@ export async function requireOwnedAttempt(
 export async function requireOwnedShareLink(
   ownerId: string,
   shareLinkId: string,
-  db: PrismaClient = defaultPrisma,
+  db?: PrismaClient,
 ) {
+  db = db ?? (await getPrisma());
   const link = await db.shareLink.findFirst({
     where: {
       id: shareLinkId,

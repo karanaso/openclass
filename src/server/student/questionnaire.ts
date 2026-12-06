@@ -1,5 +1,5 @@
 import type { PrismaClient } from "@prisma/client";
-import { prisma as defaultPrisma } from "@/server/db";
+import { getPrisma } from "@/server/db";
 import { AppError } from "@/lib/errors";
 import { createAttempt } from "@/server/repositories/attempts";
 import { pickTranslation } from "./lesson-data";
@@ -20,7 +20,7 @@ export async function submitQuestionnaire(input: {
   passThreshold: number;
   db?: PrismaClient;
 }) {
-  const db = input.db ?? defaultPrisma;
+  const db = input.db ?? (await getPrisma());
   const lesson = await db.lesson.findUnique({
     where: { id: input.lessonId },
     include: {
@@ -92,7 +92,8 @@ export async function submitQuestionnaire(input: {
   return { blocked: false as const, result: await buildQuestionnaireResult(attempt.id, input.locale, db) };
 }
 
-export async function buildQuestionnaireResult(attemptId: string, locale: string, db: PrismaClient = defaultPrisma) {
+export async function buildQuestionnaireResult(attemptId: string, locale: string, db?: PrismaClient) {
+  db = db ?? (await getPrisma());
   const attempt = await db.attempt.findUnique({
     where: { id: attemptId },
     include: {

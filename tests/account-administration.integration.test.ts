@@ -53,7 +53,7 @@ beforeAll(async () => {
   resetEnvCache();
   resetStorage();
 
-  prisma = (await import("@/server/db")).prisma;
+  prisma = (await import("@/server/db")).getPostgresClientForTests();
   const superAdmin = await createTestUser(prisma, { username: "super_admin", superAdmin: true });
   const regular = await createTestUser(prisma, { username: "regular_user" });
   superAdminId = superAdmin.id;

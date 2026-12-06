@@ -7,12 +7,13 @@ WORKDIR /app
 
 FROM base AS deps
 COPY package.json package-lock.json ./
+COPY scripts ./scripts
 RUN npm ci --no-audit --no-fund
 
 FROM base AS builder
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
-RUN mkdir -p public && npx prisma generate && npm run build
+RUN mkdir -p public && npm run build
 
 FROM base AS runtime
 ENV NODE_ENV=production
@@ -25,6 +26,7 @@ COPY src ./src
 COPY messages ./messages
 COPY docker ./docker
 RUN npx prisma generate \
+  && npx prisma generate --schema prisma/sqlite/schema.prisma \
   && useradd --create-home --uid 1001 nextjs \
   && mkdir -p /data \
   && chown -R nextjs:nextjs /app /data \

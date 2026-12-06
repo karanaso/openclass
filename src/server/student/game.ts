@@ -1,6 +1,6 @@
 import type { GameKind, PrismaClient } from "@prisma/client";
 import { AppError } from "@/lib/errors";
-import { prisma as defaultPrisma } from "@/server/db";
+import { getPrisma } from "@/server/db";
 import {
   answerMillionaire,
   consumeMillionaireLifeline,
@@ -38,7 +38,7 @@ export function startGame(
   input: StartGameBase & { kind?: GameStartKind },
 ): Promise<MillionaireStartState | SpeedStartState | SurvivalStartState | MemoryStartState>;
 export async function startGame(input: StartGameBase & { kind?: GameStartKind }) {
-  const db = input.db ?? defaultPrisma;
+  const db = input.db ?? (await getPrisma());
   const kind = input.kind ?? "MILLIONAIRE";
   switch (kind) {
     case "MILLIONAIRE":
@@ -86,8 +86,9 @@ export async function getGameState(
   normalizedStudentName: string,
   lessonId: string,
   locale: "el" | "en",
-  db: PrismaClient = defaultPrisma,
+  db?: PrismaClient,
 ) {
+  db = db ?? (await getPrisma());
   const kind = await kindForAttempt(attemptId, normalizedStudentName, lessonId, db);
   switch (kind) {
     case "MILLIONAIRE":
@@ -112,7 +113,7 @@ export async function answerGame(input: {
   locale: "el" | "en";
   db?: PrismaClient;
 }) {
-  const db = input.db ?? defaultPrisma;
+  const db = input.db ?? (await getPrisma());
   const kind = await kindForAttempt(input.attemptId, input.normalizedStudentName, input.lessonId, db);
   switch (kind) {
     case "MILLIONAIRE":
@@ -136,7 +137,7 @@ export async function consumeLifeline(input: {
   locale: "el" | "en";
   db?: PrismaClient;
 }) {
-  const db = input.db ?? defaultPrisma;
+  const db = input.db ?? (await getPrisma());
   const attempt = await loadGameAttempt(input.attemptId, input.normalizedStudentName, input.lessonId, db);
   if ((attempt.gameKind ?? "MILLIONAIRE") !== "MILLIONAIRE") {
     throw new AppError("invalid_action", "Lifelines are only available in Millionaire", 409);
@@ -153,7 +154,7 @@ export async function flipMemoryTiles(input: {
   locale: "el" | "en";
   db?: PrismaClient;
 }) {
-  const db = input.db ?? defaultPrisma;
+  const db = input.db ?? (await getPrisma());
   const kind = await kindForAttempt(input.attemptId, input.normalizedStudentName, input.lessonId, db);
   if (kind !== "MEMORY_MATCH") {
     throw new AppError("invalid_action", "This is not a Memory Match", 409);

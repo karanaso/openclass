@@ -49,7 +49,7 @@ beforeAll(async () => {
   await redis.closeRedis();
   queueModule = await import("@/server/queue");
   await queueModule.closeLessonQueue();
-  prisma = (await import("@/server/db")).prisma;
+  prisma = (await import("@/server/db")).getPostgresClientForTests();
   accounts = await import("./helpers/accounts");
   owner = await accounts.createTestUser(prisma);
   cookie = await accounts.sessionCookieFor(owner);
@@ -94,7 +94,7 @@ describe("upload ingestion", () => {
     expect(lesson.status).toBe("QUEUED");
     expect(lesson.title).toBe("photosynthesis");
     expect(lesson.accessCode).toMatch(/^[1-9]\d{8}$/);
-    expect(await getStorage().exists(lesson.storageKey)).toBe(true);
+    expect(await (await getStorage()).exists(lesson.storageKey)).toBe(true);
 
     const job = await queueModule.getLessonQueue().getJob(queueModule.jobIdFor({ lessonId: lesson.id, stage: "extract", version: 0 }));
     expect(job).toBeTruthy();
@@ -198,12 +198,12 @@ describe("lesson control", () => {
     const uploaded = await ingestion.ingestUploads(owner.id, classroom.id, [pdfFile("control.pdf")]);
     const lessonId = uploaded[0].lessonId!;
     const storedLesson = await prisma.lesson.findUniqueOrThrow({ where: { id: lessonId } });
-    await getStorage().put(`lessons/${lessonId}/pages/1.png`, "page");
+    await (await getStorage()).put(`lessons/${lessonId}/pages/1.png`, "page");
 
     const cancelled = await control.cancelLesson(owner.id, lessonId);
     expect(cancelled.status).toBe("CANCELLED");
-    expect(await getStorage().exists(`lessons/${lessonId}/pages/1.png`)).toBe(false);
-    expect(await getStorage().exists(storedLesson.storageKey)).toBe(true);
+    expect(await (await getStorage()).exists(`lessons/${lessonId}/pages/1.png`)).toBe(false);
+    expect(await (await getStorage()).exists(storedLesson.storageKey)).toBe(true);
 
     const retried = await control.retryLesson(owner.id, lessonId);
     expect(retried.status).toBe("QUEUED");
@@ -213,7 +213,7 @@ describe("lesson control", () => {
     const deleted = await control.deleteLesson(owner.id, lessonId);
     expect(deleted.ok).toBe(true);
     expect(await prisma.lesson.findUnique({ where: { id: lessonId } })).toBeNull();
-    expect(await getStorage().exists(storedLesson.storageKey)).toBe(false);
+    expect(await (await getStorage()).exists(storedLesson.storageKey)).toBe(false);
   });
 
   it("moves a queued lesson through stages to a terminal state with the worker", async () => {

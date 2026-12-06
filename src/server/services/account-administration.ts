@@ -1,5 +1,5 @@
 import type { PrismaClient } from "@prisma/client";
-import { prisma as defaultPrisma } from "@/server/db";
+import { getPrisma } from "@/server/db";
 import { ForbiddenError, NotFoundError } from "@/lib/errors";
 import { getStorage, type LocalStorage } from "@/server/storage";
 import { removeJobsForLesson } from "@/server/queue";
@@ -22,7 +22,8 @@ async function assertSuperAdmin(actorId: string, db: PrismaClient): Promise<stri
   return settings.superAdminId;
 }
 
-export async function listAccounts(db: PrismaClient = defaultPrisma): Promise<AccountSummary[]> {
+export async function listAccounts(db?: PrismaClient): Promise<AccountSummary[]> {
+  db = db ?? (await getPrisma());
   const settings = await getRegistrationSettings(db);
   const users = await db.user.findMany({
     orderBy: { createdAt: "asc" },
@@ -42,8 +43,9 @@ export async function setAccountDisabled(
   actorId: string,
   userId: string,
   disabled: boolean,
-  db: PrismaClient = defaultPrisma,
+  db?: PrismaClient,
 ): Promise<AccountSummary> {
+  db = db ?? (await getPrisma());
   const superAdminId = await assertSuperAdmin(actorId, db);
   if (userId === superAdminId) {
     throw new ForbiddenError("The super admin cannot disable its own account");
@@ -68,9 +70,11 @@ export async function setAccountDisabled(
 export async function deleteAccount(
   actorId: string,
   userId: string,
-  db: PrismaClient = defaultPrisma,
-  storage: LocalStorage = getStorage(),
+  db?: PrismaClient,
+  storage?: LocalStorage,
 ) {
+  db = db ?? (await getPrisma());
+  storage = storage ?? (await getStorage());
   const superAdminId = await assertSuperAdmin(actorId, db);
   if (userId === superAdminId) {
     throw new ForbiddenError("The super admin cannot delete its own account");

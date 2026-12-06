@@ -5,7 +5,11 @@ const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
 
 const nextConfig: NextConfig = {
   output: "standalone",
-  serverExternalPackages: ["@prisma/client", "argon2", "bullmq", "ioredis", "pino"],
+  serverExternalPackages: ["@prisma/client", "@prisma/client-sqlite", "argon2", "bullmq", "ioredis", "pino"],
+  outputFileTracingIncludes: {
+    "/*": ["./prisma/sqlite/migrations/**/*", "./prisma/sqlite/schema.prisma"],
+  },
+  allowedDevOrigins: ["localhost", "app1.localhost", "app2.localhost"],
   poweredByHeader: false,
   async headers() {
     const isDev = process.env.NODE_ENV !== "production";

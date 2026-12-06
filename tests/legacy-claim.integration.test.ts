@@ -19,7 +19,7 @@ beforeAll(async () => {
   resetEnvCache();
   await closeRedis();
 
-  prisma = (await import("@/server/db")).prisma;
+  prisma = (await import("@/server/db")).getPostgresClientForTests();
   login = (await import("@/app/api/auth/login/route")).POST;
 }, 180_000);
 

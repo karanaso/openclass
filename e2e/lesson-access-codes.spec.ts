@@ -41,8 +41,9 @@ test("teachers share a lesson number and students open the lesson with it", asyn
   const firstCode = (await codeValue.textContent())!.trim();
   expect(firstCode).toMatch(/^[1-9]\d{8}$/);
 
-  page.once("dialog", (dialog) => dialog.accept());
   await page.getByTestId("refresh-lesson-access-code").click();
+  await expect(page.getByTestId("access-code-dialog")).toBeVisible();
+  await page.getByTestId("access-code-dialog-confirm").click();
   await expect(codeValue).not.toHaveText(firstCode);
   const newCode = (await codeValue.textContent())!.trim();
   expect(newCode).toMatch(/^[1-9]\d{8}$/);

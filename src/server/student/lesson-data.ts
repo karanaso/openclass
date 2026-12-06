@@ -1,5 +1,5 @@
-import type { Prisma, QuestionType, ResourceKind } from "@prisma/client";
-import { prisma } from "@/server/db";
+import type { AttemptMode, GameKind, Prisma, QuestionType, ResourceKind } from "@prisma/client";
+import { getPrisma } from "@/server/db";
 import { getStorage } from "@/server/storage";
 import type { Locale } from "@/lib/locale";
 import { parseLessonSummary, pickSummaryText } from "@/lib/summary";
@@ -35,6 +35,12 @@ export type QuestionnaireResult = {
   completedAt: string;
   feedback: StudentFeedback[];
   classSummary: ClassSummary | null;
+};
+export type StudentRubricAttempt = {
+  attemptId: string;
+  mode: AttemptMode;
+  gameKind: GameKind | null;
+  completedAt: string;
 };
 export function pickTranslation<T extends { locale: string }>(
   translations: T[],
@@ -75,7 +81,9 @@ export async function loadLessonForStudent(input: {
   token: string;
   normalizedStudentName: string;
 }) {
-  const lesson = await prisma.lesson.findUnique({
+  const db = await getPrisma();
+  const [lesson, rubricAttemptRow] = await Promise.all([
+    db.lesson.findUnique({
     where: { id: input.lessonId },
     include: {
       class: true,
@@ -110,7 +118,18 @@ export async function loadLessonForStudent(input: {
         take: 1,
       },
     },
-  });
+    }),
+    db.attempt.findFirst({
+      where: {
+        lessonId: input.lessonId,
+        normalizedStudentName: input.normalizedStudentName,
+        mode: { in: ["QUESTIONNAIRE", "GAME"] },
+        completedAt: { not: null },
+      },
+      orderBy: [{ completedAt: "desc" }, { createdAt: "desc" }],
+      select: { id: true, mode: true, gameKind: true, completedAt: true },
+    }),
+  ]);
   if (!lesson) return null;
 
   const primary = lesson.sourceLocale;
@@ -152,7 +171,7 @@ export async function loadLessonForStudent(input: {
   }
 
   const sourceAvailable = lesson.storageKey
-    ? await getStorage()
+    ? (await getStorage())
         .exists(lesson.storageKey)
         .catch(() => false)
     : false;
@@ -203,6 +222,16 @@ export async function loadLessonForStudent(input: {
     };
   }
 
+  const rubricAttempt: StudentRubricAttempt | null =
+    rubricAttemptRow?.completedAt
+      ? {
+          attemptId: rubricAttemptRow.id,
+          mode: rubricAttemptRow.mode,
+          gameKind: rubricAttemptRow.gameKind,
+          completedAt: rubricAttemptRow.completedAt.toISOString(),
+        }
+      : null;
+
   return {
     lesson: {
       id: lesson.id,
@@ -221,6 +250,7 @@ export async function loadLessonForStudent(input: {
     resources,
     sourceDocument,
     existingResult,
+    rubricAttempt,
     draftAnswers: (lesson.drafts[0]?.answers as Record<string, string> | undefined) ?? {},
     deckViewed: lesson.deckViews.length > 0,
     fallbackUsed,

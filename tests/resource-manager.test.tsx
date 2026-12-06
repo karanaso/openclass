@@ -60,7 +60,6 @@ function renderManager(resources: LessonResourceView[] = [approved, suggested]) 
 beforeEach(() => {
   refresh.mockReset();
   vi.stubGlobal("fetch", vi.fn());
-  vi.stubGlobal("confirm", vi.fn(() => true));
 });
 
 afterEach(() => {
@@ -191,17 +190,32 @@ describe("resource manager", () => {
     await waitFor(() => expect(screen.queryByTestId("resource-item-1")).not.toBeInTheDocument());
   });
 
-  it("deletes an approved resource after confirmation", async () => {
+  it("deletes an approved resource only after confirmation", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(response({ ok: true }));
 
     renderManager();
 
     fireEvent.click(screen.getByTestId("resource-delete-0"));
 
+    expect(screen.getByTestId("resource-delete-dialog")).toBeInTheDocument();
+    expect(screen.getByTestId("resource-delete-dialog-description")).toHaveTextContent("Approved guide");
+    expect(fetch).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("resource-delete-dialog-confirm"));
+
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
-    expect(confirm).toHaveBeenCalledWith("resourceDeleteConfirm");
     expect(vi.mocked(fetch).mock.calls[0][1]?.method).toBe("DELETE");
     await waitFor(() => expect(screen.queryByText("Approved guide")).not.toBeInTheDocument());
+  });
+
+  it("does not delete a resource when confirmation is cancelled", () => {
+    renderManager();
+
+    fireEvent.click(screen.getByTestId("resource-delete-0"));
+    fireEvent.click(screen.getByTestId("resource-delete-dialog-cancel"));
+
+    expect(fetch).not.toHaveBeenCalled();
+    expect(screen.getByText("Approved guide")).toBeInTheDocument();
   });
 
   it("renders an error when creation fails", async () => {

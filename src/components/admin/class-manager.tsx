@@ -10,6 +10,7 @@ import type { ClassSummary } from "@/types/admin";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input, Textarea } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
@@ -27,6 +28,8 @@ export function ClassManager({ initialClasses }: Props) {
   const [editForm, setEditForm] = useState({ name: "", description: "", color: "#2563eb" });
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<ClassSummary | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [draggedId, setDraggedId] = useState<string | null>(null);
 
   async function create(event: React.FormEvent) {
@@ -79,10 +82,11 @@ export function ClassManager({ initialClasses }: Props) {
     }
   }
 
-  async function remove(id: string) {
-    if (!window.confirm(t("deleteClassConfirm"))) return;
+  async function remove() {
+    if (!deleteTarget) return;
+    const id = deleteTarget.id;
     setPending(true);
-    setError(null);
+    setDeleteError(null);
     try {
       const response = await fetch(`/api/admin/classes/${id}`, {
         method: "DELETE",
@@ -91,9 +95,10 @@ export function ClassManager({ initialClasses }: Props) {
       });
       if (!response.ok) throw new Error("delete failed");
       setClasses((current) => current.filter((item) => item.id !== id));
+      setDeleteTarget(null);
       router.refresh();
     } catch {
-      setError(tc("error"));
+      setDeleteError(tc("error"));
     } finally {
       setPending(false);
     }
@@ -299,7 +304,10 @@ export function ClassManager({ initialClasses }: Props) {
                     size="icon"
                     aria-label={t("deleteClass")}
                     data-testid={`delete-class-${classroom.id}`}
-                    onClick={() => remove(classroom.id)}
+                    onClick={() => {
+                      setDeleteError(null);
+                      setDeleteTarget(classroom);
+                    }}
                   >
                     <Trash2 className="h-4 w-4 text-destructive" aria-hidden />
                   </Button>
@@ -317,6 +325,23 @@ export function ClassManager({ initialClasses }: Props) {
         </div>
       )}
       <p className="text-xs text-muted-foreground">{t("dragToReorder")}</p>
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title={t("deleteClassTitle", { name: deleteTarget?.name ?? "" })}
+        description={t("deleteClassConfirm")}
+        confirmLabel={t("deleteClass")}
+        cancelLabel={tc("cancel")}
+        pending={pending}
+        error={deleteError}
+        onConfirm={remove}
+        onCancel={() => {
+          if (pending) return;
+          setDeleteTarget(null);
+          setDeleteError(null);
+        }}
+        testId="delete-class-dialog"
+      />
     </div>
   );
 }

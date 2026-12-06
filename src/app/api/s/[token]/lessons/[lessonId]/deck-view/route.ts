@@ -1,5 +1,5 @@
 import { json, withPublic } from "@/server/http";
-import { prisma } from "@/server/db";
+import { getPrisma } from "@/server/db";
 import { assertLessonInShare, requireStudentContext } from "@/server/student/guard";
 
 export const runtime = "nodejs";
@@ -11,7 +11,8 @@ export async function POST(request: Request, context: { params: Promise<{ token:
     const { share, session } = await requireStudentContext(request, token);
     assertLessonInShare(share, lessonId);
 
-    await prisma.deckView.upsert({
+    const db = await getPrisma();
+    await db.deckView.upsert({
       where: {
         lessonId_normalizedStudentName: { lessonId, normalizedStudentName: session.normalizedName },
       },

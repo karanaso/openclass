@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { PrismaClient, QuestionMode, QuestionType } from "@prisma/client";
-import { prisma as defaultPrisma } from "@/server/db";
+import { getPrisma } from "@/server/db";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import { requireOwnedLesson } from "@/server/repositories/ownership";
 
@@ -90,8 +90,9 @@ function toEditableQuestion(question: QuestionWithTranslations): EditableQuestio
 export async function listLessonQuestions(
   ownerId: string,
   lessonId: string,
-  db: PrismaClient = defaultPrisma,
+  db?: PrismaClient,
 ): Promise<EditableQuestion[]> {
+  db = db ?? (await getPrisma());
   await requireOwnedLesson(ownerId, lessonId, db);
   const questions = await db.question.findMany({
     where: { lessonId },
@@ -144,8 +145,9 @@ export async function updateQuestion(
   lessonId: string,
   questionId: string,
   input: unknown,
-  db: PrismaClient = defaultPrisma,
+  db?: PrismaClient,
 ): Promise<EditableQuestion> {
+  db = db ?? (await getPrisma());
   const parsed = questionUpdateSchema.parse(input);
 
   return db.$transaction(async (tx) => {
@@ -205,8 +207,9 @@ export async function createQuestion(
   ownerId: string,
   lessonId: string,
   input: unknown,
-  db: PrismaClient = defaultPrisma,
+  db?: PrismaClient,
 ): Promise<EditableQuestion> {
+  db = db ?? (await getPrisma());
   const parsed = questionCreateSchema.parse(input);
 
   return db.$transaction(async (tx) => {

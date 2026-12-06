@@ -26,7 +26,7 @@ beforeAll(async () => {
   resetEnvCache();
   await closeRedis();
 
-  prisma = (await import("@/server/db")).prisma;
+  prisma = (await import("@/server/db")).getPostgresClientForTests();
   login = (await import("@/app/api/auth/login/route")).POST;
   adminSession = (await import("@/app/api/admin/session/route")).GET;
   createSessionToken = (await import("@/server/auth/session")).createSessionToken;

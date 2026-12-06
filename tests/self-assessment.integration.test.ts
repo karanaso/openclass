@@ -21,7 +21,7 @@ beforeAll(async () => {
   process.env.AUTH_SECRET = "a".repeat(40);
   process.env.AI_PROVIDER = "mock";
   resetEnvCache();
-  prisma = (await import("@/server/db")).prisma;
+  prisma = (await import("@/server/db")).getPostgresClientForTests();
   accounts = await import("./helpers/accounts");
   shareService = await import("@/server/services/share-links");
   studentAuth = await import("@/server/auth/student");

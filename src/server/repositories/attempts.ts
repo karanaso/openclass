@@ -1,5 +1,6 @@
-import { Prisma, type AttemptMode, type PrismaClient } from "@prisma/client";
-import { prisma as defaultPrisma } from "../db";
+import type { AttemptMode, PrismaClient } from "@prisma/client";
+import { getPrisma } from "../db";
+import { isPrismaError } from "../prisma-errors";
 
 export type AttemptAnswerInput = {
   questionId: string;
@@ -27,8 +28,9 @@ export type CreateAttemptInput = {
 
 export async function listCompletedQuestionnairePercentages(
   lessonId: string,
-  db: PrismaClient = defaultPrisma,
+  db?: PrismaClient,
 ): Promise<number[]> {
+  db = db ?? (await getPrisma());
   const attempts = await db.attempt.findMany({
     where: { lessonId, mode: "QUESTIONNAIRE", completedAt: { not: null } },
     select: { percentage: true },
@@ -36,7 +38,8 @@ export async function listCompletedQuestionnairePercentages(
   return attempts.map((attempt) => attempt.percentage);
 }
 
-export async function createAttempt(input: CreateAttemptInput, db: PrismaClient = defaultPrisma) {
+export async function createAttempt(input: CreateAttemptInput, db?: PrismaClient) {
+  db = db ?? (await getPrisma());
   try {
     return await db.$transaction(async (tx) => {
       const attempt = await tx.attempt.create({
@@ -70,7 +73,7 @@ export async function createAttempt(input: CreateAttemptInput, db: PrismaClient 
       return attempt;
     });
   } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002" && input.idempotencyKey) {
+    if (isPrismaError(error, "P2002") && input.idempotencyKey) {
       const existing = await db.attempt.findFirst({
         where: { lessonId: input.lessonId, idempotencyKey: input.idempotencyKey },
         include: { answers: true },

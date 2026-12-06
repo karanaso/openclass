@@ -2,7 +2,7 @@ import { jwtVerify, SignJWT, type JWTPayload } from "jose";
 import { cookies } from "next/headers";
 import { cache } from "react";
 import { getEnv } from "@/lib/env";
-import { prisma } from "@/server/db";
+import { getPrisma } from "@/server/db";
 
 export const TEACHER_COOKIE = "teacher_session";
 export const TEACHER_SESSION_TTL_SECONDS = 60 * 60 * 24 * 7;
@@ -57,12 +57,13 @@ const resolveSession = cache(async (token: string): Promise<TeacherSession | nul
   const parsed = await verifySessionToken(token);
   if (!parsed) return null;
 
+  const db = await getPrisma();
   const [user, settings] = await Promise.all([
-    prisma.user.findUnique({
+    db.user.findUnique({
       where: { id: parsed.userId },
       select: { id: true, username: true, disabledAt: true },
     }),
-    prisma.appSetting.findUnique({
+    db.appSetting.findUnique({
       where: { id: "singleton" },
       select: { superAdminId: true },
     }),

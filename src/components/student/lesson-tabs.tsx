@@ -67,6 +67,7 @@ export function LessonTabs({
     const query = new URLSearchParams(searchParams.toString());
     query.set("tab", tab);
     router.replace(`${pathname}?${query.toString()}`, { scroll: false });
+    if (tab === "rubric") router.refresh();
   }
 
   async function changeName() {
@@ -180,7 +181,13 @@ export function LessonTabs({
           />
         ) : null}
 
-        {active === "rubric" && available.rubric ? <FixedRubric /> : null}
+        {active === "rubric" && available.rubric ? (
+          <FixedRubric
+            token={token}
+            lessonId={data.lesson.id}
+            attemptId={data.rubricAttempt?.attemptId}
+          />
+        ) : null}
       </div>
     </div>
   );

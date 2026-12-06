@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { Prisma, PrismaClient } from "@prisma/client";
-import { prisma as defaultPrisma } from "@/server/db";
+import { getPrisma } from "@/server/db";
 import { AppError, NotFoundError } from "@/lib/errors";
 import {
   MAX_RESOURCES_PER_LESSON,
@@ -130,8 +130,9 @@ async function assertLessonExists(
 export async function listLessonResources(
   ownerId: string,
   lessonId: string,
-  db: PrismaClient = defaultPrisma,
+  db?: PrismaClient,
 ): Promise<LessonResourceView[]> {
+  db = db ?? (await getPrisma());
   await assertLessonExists(ownerId, lessonId, db);
   const resources = await db.lessonResource.findMany({
     where: { lessonId, status: { not: "DISMISSED" } },
@@ -144,8 +145,9 @@ export async function createManualResource(
   ownerId: string,
   lessonId: string,
   input: unknown,
-  db: PrismaClient = defaultPrisma,
+  db?: PrismaClient,
 ): Promise<LessonResourceView> {
+  db = db ?? (await getPrisma());
   const parsed = resourceCreateSchema.parse(input);
   const normalized = normalizedUrlOrThrow(parsed.url);
   const fingerprint = fingerprintFor(normalized.fingerprintInput);
@@ -191,8 +193,9 @@ export async function updateResource(
   lessonId: string,
   resourceId: string,
   input: unknown,
-  db: PrismaClient = defaultPrisma,
+  db?: PrismaClient,
 ): Promise<LessonResourceView> {
+  db = db ?? (await getPrisma());
   const parsed = resourceUpdateSchema.parse(input);
 
   return db.$transaction(async (tx) => {
@@ -254,8 +257,9 @@ export async function deleteResource(
   ownerId: string,
   lessonId: string,
   resourceId: string,
-  db: PrismaClient = defaultPrisma,
+  db?: PrismaClient,
 ): Promise<void> {
+  db = db ?? (await getPrisma());
   await db.$transaction(async (tx) => {
     const existing = await tx.lessonResource.findFirst({
       where: { id: resourceId, lessonId, lesson: { class: { ownerId } } },
@@ -282,8 +286,9 @@ export async function createSuggestedResources(
   ownerId: string,
   lessonId: string,
   candidates: ResourceCandidate[],
-  db: PrismaClient = defaultPrisma,
+  db?: PrismaClient,
 ): Promise<CreateSuggestedResourcesResult> {
+  db = db ?? (await getPrisma());
   if (candidates.length === 0) return { created: 0, resources: [] };
 
   return db.$transaction(async (tx) => {

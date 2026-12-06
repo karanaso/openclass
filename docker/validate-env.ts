@@ -1,8 +1,9 @@
 import { ZodError } from "zod";
-import { parseEnv } from "../src/lib/env";
+import { parseEnv, validateSqliteDataDir } from "../src/lib/env";
 
 try {
-  parseEnv();
+  const env = parseEnv();
+  validateSqliteDataDir(env);
   console.log("[all-in-one] environment validated");
 } catch (error) {
   console.error("[all-in-one] invalid environment:");

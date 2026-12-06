@@ -126,7 +126,7 @@ export default async function ClassDetailPage({
                         initialFailureReason={lesson.failureReason}
                       />
                       <div className="flex items-center gap-2">
-                        <LessonActions lessonId={lesson.id} status={lesson.status} />
+                        <LessonActions lessonId={lesson.id} lessonTitle={lesson.title} status={lesson.status} />
                         <Link href={`/admin/lessons/${lesson.id}`}>
                           <Button size="sm" variant="outline">
                             {t("openLesson")}

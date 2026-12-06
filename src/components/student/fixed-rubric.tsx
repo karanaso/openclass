@@ -7,10 +7,19 @@ import {
   SELF_ASSESSMENT_SECTIONS,
   selfAssessmentItemsForSection,
 } from "@/lib/self-assessment";
+import { SelfAssessmentForm } from "./self-assessment-form";
 
 const RATING_KEYS = ["one", "two", "three", "four", "five"] as const;
 
-export function FixedRubric() {
+export function FixedRubric({
+  token,
+  lessonId,
+  attemptId,
+}: {
+  token: string;
+  lessonId: string;
+  attemptId?: string | null;
+}) {
   const t = useTranslations("student.selfAssessment");
 
   return (
@@ -23,6 +32,7 @@ export function FixedRubric() {
           </CardTitle>
           <p className="text-sm font-medium">{t("rubric.intro")}</p>
           <p className="text-sm text-muted-foreground">{t("rubric.guidance")}</p>
+          {attemptId ? <p className="text-sm font-medium">{t("rubric.attemptContext")}</p> : null}
         </CardHeader>
         <CardContent className="space-y-6">
           <div className="rounded-xl border bg-secondary/30 p-3">
@@ -41,29 +51,37 @@ export function FixedRubric() {
             </div>
           </div>
 
-          {SELF_ASSESSMENT_SECTIONS.map((section) => (
-            <section key={section} className="space-y-2" data-testid={`fixed-rubric-section-${section}`}>
-              <h3 className="text-sm font-bold uppercase tracking-wide text-muted-foreground">
-                {t(`sections.${section}`)}
-              </h3>
-              <ol className="space-y-2">
-                {selfAssessmentItemsForSection(section).map((item, index) => (
-                  <li
-                    key={item.id}
-                    className="flex items-start gap-3 rounded-xl border bg-card p-3"
-                    data-testid={`fixed-rubric-item-${item.id}`}
-                  >
-                    <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-secondary text-xs font-bold">
-                      {index + 1}
-                    </span>
-                    <span className="text-sm font-medium">{t(`items.${item.id}`)}</span>
-                  </li>
-                ))}
-              </ol>
-            </section>
-          ))}
+          {attemptId ? (
+            <SelfAssessmentForm token={token} lessonId={lessonId} attemptId={attemptId} embedded />
+          ) : (
+            <>
+              {SELF_ASSESSMENT_SECTIONS.map((section) => (
+                <section key={section} className="space-y-2" data-testid={`fixed-rubric-section-${section}`}>
+                  <h3 className="text-sm font-bold uppercase tracking-wide text-muted-foreground">
+                    {t(`sections.${section}`)}
+                  </h3>
+                  <ol className="space-y-2">
+                    {selfAssessmentItemsForSection(section).map((item, index) => (
+                      <li
+                        key={item.id}
+                        className="flex items-start gap-3 rounded-xl border bg-card p-3"
+                        data-testid={`fixed-rubric-item-${item.id}`}
+                      >
+                        <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-secondary text-xs font-bold">
+                          {index + 1}
+                        </span>
+                        <span className="text-sm font-medium">{t(`items.${item.id}`)}</span>
+                      </li>
+                    ))}
+                  </ol>
+                </section>
+              ))}
 
-          <p className="text-sm text-muted-foreground">{t("rubric.afterActivity")}</p>
+              <p className="rounded-xl border border-dashed bg-secondary/30 p-3 text-sm font-medium">
+                {t("rubric.noAttempt")}
+              </p>
+            </>
+          )}
         </CardContent>
       </Card>
     </div>

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { json, withPublic } from "@/server/http";
-import { prisma } from "@/server/db";
+import { getPrisma } from "@/server/db";
 import { assertLessonInShare, requireStudentContext } from "@/server/student/guard";
 
 export const runtime = "nodejs";
@@ -19,7 +19,8 @@ export async function POST(request: Request, context: { params: Promise<{ token:
     const body = bodySchema.parse(await request.json());
 
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-    await prisma.attemptDraft.upsert({
+    const db = await getPrisma();
+    await db.attemptDraft.upsert({
       where: {
         lessonId_normalizedStudentName: { lessonId, normalizedStudentName: session.normalizedName },
       },

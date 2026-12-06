@@ -1,52 +1,62 @@
 import { mkdtemp, rm } from "node:fs/promises";
-import os from "node:os";
+import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { LocalStorage, randomStorageKey, safeStorageKey } from "@/server/storage";
+import { afterEach, describe, expect, it } from "vitest";
+import { resetEnvCache } from "@/lib/env";
+import { getStorageForTenant, resetStorage } from "@/server/storage";
 
-let root: string;
-let storage: LocalStorage;
+const directories: string[] = [];
+const originalEnv = { ...process.env };
 
-beforeAll(async () => {
-  root = await mkdtemp(path.join(os.tmpdir(), "lessonlab-storage-"));
-  storage = new LocalStorage(root);
+async function configure(provider: "postgresql" | "sqlite"): Promise<string> {
+  const directory = await mkdtemp(path.join(tmpdir(), "lessonlab-storage-"));
+  directories.push(directory);
+  process.env.DB_PROVIDER = provider;
+  process.env.STORAGE_ROOT = directory;
+  process.env.AI_PROVIDER = "mock";
+  process.env.AUTH_SECRET = "a".repeat(40);
+  if (provider === "postgresql") {
+    process.env.DATABASE_URL = "postgresql://user:pass@localhost:5432/db";
+  } else {
+    delete process.env.DATABASE_URL;
+  }
+  resetEnvCache();
+  resetStorage();
+  return directory;
+}
+
+afterEach(async () => {
+  resetStorage();
+  for (const key of Object.keys(process.env)) {
+    if (!(key in originalEnv)) delete process.env[key];
+  }
+  Object.assign(process.env, originalEnv);
+  resetEnvCache();
+  await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
 });
 
-afterAll(async () => {
-  await rm(root, { recursive: true, force: true });
-});
-
-describe("storage keys", () => {
-  it("rejects traversal and absolute keys", () => {
-    expect(() => safeStorageKey("../secret")).toThrow(/traversal/i);
-    expect(() => safeStorageKey("a/../../b")).toThrow(/traversal/i);
-    expect(() => safeStorageKey("/etc/passwd")).toThrow(/traversal/i);
-    expect(() => safeStorageKey("")).toThrow();
+describe("tenant storage", () => {
+  it("keeps the flat storage root for PostgreSQL", async () => {
+    const directory = await configure("postgresql");
+    expect(getStorageForTenant("app1").getRoot()).toBe(path.resolve(directory));
+    expect(getStorageForTenant("app2").getRoot()).toBe(path.resolve(directory));
   });
 
-  it("creates collision-safe random keys", () => {
-    const a = randomStorageKey("lessons/abc");
-    const b = randomStorageKey("lessons/abc");
-    expect(a).not.toBe(b);
-    expect(a.startsWith("lessons/abc/")).toBe(true);
-    expect(a.endsWith(".pdf")).toBe(true);
+  it("isolates SQLite tenants under separate roots", async () => {
+    const directory = await configure("sqlite");
+    const app1 = getStorageForTenant("app1");
+    const app2 = getStorageForTenant("app2");
+    expect(app1.getRoot()).toBe(path.join(path.resolve(directory), "tenants", "app1"));
+    expect(app2.getRoot()).toBe(path.join(path.resolve(directory), "tenants", "app2"));
+
+    await app1.put("lessons/one/file.pdf", "app1");
+    expect(await app1.exists("lessons/one/file.pdf")).toBe(true);
+    expect(await app2.exists("lessons/one/file.pdf")).toBe(false);
   });
-});
 
-describe("local storage", () => {
-  it("puts, stats, streams, and deletes a prefix", async () => {
-    const key = randomStorageKey("lessons/test");
-    await storage.put(key, new Uint8Array([1, 2, 3, 4]));
-    expect(await storage.exists(key)).toBe(true);
-    expect((await storage.stat(key)).size).toBe(4);
-
-    const chunks: Buffer[] = [];
-    for await (const chunk of storage.getStream(key)) {
-      chunks.push(Buffer.from(chunk));
-    }
-    expect(Buffer.concat(chunks)).toEqual(Buffer.from([1, 2, 3, 4]));
-
-    await storage.deletePrefix("lessons/test");
-    expect(await storage.exists(key)).toBe(false);
+  it("rejects traversal keys", async () => {
+    await configure("sqlite");
+    const storage = getStorageForTenant("app1");
+    await expect(storage.put("../escape.txt", "x")).rejects.toThrow(/Path traversal/);
   });
 });

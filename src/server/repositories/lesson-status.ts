@@ -1,12 +1,13 @@
 import type { LessonStatus, Prisma, PrismaClient } from "@prisma/client";
-import { prisma as defaultPrisma } from "../db";
+import { getPrisma } from "../db";
 
 export async function setLessonStatus(
   lessonId: string,
   status: LessonStatus,
   data: Prisma.LessonUpdateInput = {},
-  db: PrismaClient = defaultPrisma,
+  db?: PrismaClient,
 ) {
+  db = db ?? (await getPrisma());
   return db.lesson.update({
     where: { id: lessonId },
     data: {

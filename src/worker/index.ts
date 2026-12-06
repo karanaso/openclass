@@ -1,7 +1,8 @@
 import { Worker } from "bullmq";
 import { getEnv } from "../lib/env";
 import { logger } from "../lib/logger";
-import { prisma } from "../server/db";
+import { getPrismaForTenant, resetPrismaClients } from "../server/db";
+import { getStorageForTenant } from "../server/storage";
 import { LESSON_QUEUE, type PipelineJob } from "../server/queue";
 import { getRedis } from "../server/redis";
 import { processExtract } from "./processors/extract";
@@ -13,12 +14,15 @@ export function createPipelineWorker(): Worker<PipelineJob> {
     LESSON_QUEUE,
     async (job) => {
       const data = job.data;
-      logger.info({ jobId: job.id, stage: job.name, lessonId: data.lessonId }, "pipeline job started");
+      const tenantId = data.tenantId ?? "main";
+      logger.info({ jobId: job.id, stage: job.name, lessonId: data.lessonId, tenantId }, "pipeline job started");
+      const db = await getPrismaForTenant(tenantId);
+      const storage = getStorageForTenant(tenantId);
       switch (job.name) {
         case "extract":
-          return processExtract(data);
+          return processExtract(data, { db, storage });
         case "generate":
-          return processGenerate(data);
+          return processGenerate(data, { db });
         default:
           logger.warn({ jobId: job.id, stage: job.name, lessonId: data.lessonId }, "ignoring unsupported pipeline stage");
           return;
@@ -44,7 +48,8 @@ export function createPipelineWorker(): Worker<PipelineJob> {
       "pipeline job failed",
     );
     if (job.attemptsMade >= maxAttempts) {
-      await prisma.lesson
+      const db = await getPrismaForTenant(job.data.tenantId ?? "main");
+      await db.lesson
         .updateMany({
           where: { id: job.data.lessonId, status: { not: "CANCELLED" } },
           data: { status: "FAILED", failureReason: error.message.slice(0, 1000) },
@@ -63,7 +68,7 @@ if (process.env.NODE_ENV !== "test" && process.env.WORKER_AUTOSTART !== "0") {
   const shutdown = async (signal: string) => {
     logger.info({ signal }, "worker shutting down");
     await worker.close();
-    await prisma.$disconnect();
+    await resetPrismaClients();
     await getRedis().quit();
     process.exit(0);
   };

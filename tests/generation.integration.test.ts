@@ -42,7 +42,7 @@ beforeAll(async () => {
   await redis.closeRedis();
   queueModule = await import("@/server/queue");
   await queueModule.closeLessonQueue();
-  prisma = (await import("@/server/db")).prisma;
+  prisma = (await import("@/server/db")).getPostgresClientForTests();
   accounts = await import("./helpers/accounts");
   owner = await accounts.createTestUser(prisma);
   orchestrator = await import("@/server/generation/orchestrator");
@@ -326,10 +326,13 @@ describe("generation orchestration", () => {
         status: "QUEUED",
       },
     });
-    await getStorage().put(lesson.storageKey, bytes);
+    await (await getStorage()).put(lesson.storageKey, bytes);
 
-    await expect(extractProcessor.processExtract({ lessonId: lesson.id, stage: "extract", version: 0 })).rejects.toThrow(
-      /no selectable text/i,
-    );
+    await expect(
+      extractProcessor.processExtract(
+        { lessonId: lesson.id, stage: "extract", version: 0 },
+        { db: prisma, storage: await getStorage() },
+      ),
+    ).rejects.toThrow(/no selectable text/i);
   });
 });

@@ -1,5 +1,5 @@
 import type { AttemptMode, GameKind, PrismaClient } from "@prisma/client";
-import { prisma as defaultPrisma } from "@/server/db";
+import { getPrisma } from "@/server/db";
 import { AppError } from "@/lib/errors";
 import {
   SELF_ASSESSMENT_ITEM_IDS,
@@ -97,6 +97,19 @@ export type LessonResults = {
   deckViews: number;
 };
 
+export type LessonDashboardSummary = {
+  attempts: number;
+  uniqueStudents: number;
+  average: number | null;
+  passRate: number | null;
+  practiceCount: number;
+  selfAssessment: {
+    submitted: number;
+    eligible: number;
+    participation: number | null;
+  };
+};
+
 function median(values: number[]): number | null {
   if (values.length === 0) return null;
   const sorted = [...values].sort((a, b) => a - b);
@@ -104,11 +117,72 @@ function median(values: number[]): number | null {
   return sorted.length % 2 === 0 ? Math.round((sorted[middle - 1] + sorted[middle]) / 2) : sorted[middle];
 }
 
+export async function getLessonDashboardSummary(
+  ownerId: string,
+  lessonId: string,
+  db?: PrismaClient,
+): Promise<LessonDashboardSummary> {
+  db = db ?? (await getPrisma());
+  const lesson = await db.lesson.findFirst({
+    where: { id: lessonId, class: { ownerId } },
+    select: {
+      attempts: {
+        where: { completedAt: { not: null } },
+        select: {
+          normalizedStudentName: true,
+          mode: true,
+          gameKind: true,
+          percentage: true,
+          passed: true,
+          selfAssessment: { select: { ratings: true } },
+        },
+      },
+    },
+  });
+  if (!lesson) throw new AppError("not_found", "Lesson not found", 404);
+
+  const attempts = lesson.attempts;
+  const practiceCount = attempts.filter(
+    (attempt) => attempt.mode === "GAME" && (attempt.gameKind ?? "MILLIONAIRE") === "MEMORY_MATCH",
+  ).length;
+  const graded = attempts.filter(
+    (attempt) => !(attempt.mode === "GAME" && (attempt.gameKind ?? "MILLIONAIRE") === "MEMORY_MATCH"),
+  );
+  const average =
+    graded.length === 0
+      ? null
+      : Math.round(graded.reduce((sum, attempt) => sum + attempt.percentage, 0) / graded.length);
+  const passRate =
+    graded.length === 0
+      ? null
+      : Math.round((graded.filter((attempt) => attempt.passed).length / graded.length) * 100);
+  const submitted = attempts.filter((attempt) =>
+    attempt.selfAssessment ? parseSelfAssessmentRatings(attempt.selfAssessment.ratings) !== null : false,
+  ).length;
+
+  return {
+    attempts: attempts.length,
+    uniqueStudents: new Set(attempts.map((attempt) => attempt.normalizedStudentName)).size,
+    average,
+    passRate,
+    practiceCount,
+    selfAssessment: {
+      submitted,
+      eligible: attempts.length,
+      participation:
+        attempts.length === 0 || submitted === 0
+          ? null
+          : Math.round((submitted / attempts.length) * 100),
+    },
+  };
+}
+
 export async function getLessonResults(
   ownerId: string,
   lessonId: string,
-  db: PrismaClient = defaultPrisma,
+  db?: PrismaClient,
 ): Promise<LessonResults> {
+  db = db ?? (await getPrisma());
   const lesson = await db.lesson.findFirst({
     where: { id: lessonId, class: { ownerId } },
     select: {
@@ -382,8 +456,9 @@ export type ClassResults = {
 export async function getClassResults(
   ownerId: string,
   classId: string,
-  db: PrismaClient = defaultPrisma,
+  db?: PrismaClient,
 ): Promise<ClassResults> {
+  db = db ?? (await getPrisma());
   const classroom = await db.class.findFirst({
     where: { id: classId, ownerId },
     include: {
@@ -460,8 +535,9 @@ export async function getClassResults(
 export async function deleteAttempt(
   ownerId: string,
   attemptId: string,
-  db: PrismaClient = defaultPrisma,
+  db?: PrismaClient,
 ) {
+  db = db ?? (await getPrisma());
   const attempt = await requireOwnedAttempt(ownerId, attemptId, db);
   await db.attempt.delete({ where: { id: attempt.id } });
   return { ok: true };
@@ -471,8 +547,9 @@ export async function getAttemptForStudent(
   lessonId: string,
   attemptId: string,
   normalizedStudentName: string,
-  db: PrismaClient = defaultPrisma,
+  db?: PrismaClient,
 ) {
+  db = db ?? (await getPrisma());
   const attempt = await db.attempt.findFirst({
     where: { id: attemptId, lessonId, normalizedStudentName, completedAt: { not: null } },
     include: { answers: true },
@@ -493,8 +570,9 @@ function toCsv(rows: Array<Record<string, unknown>>, columns: string[]): string 
 export async function exportLessonCsv(
   ownerId: string,
   lessonId: string,
-  db: PrismaClient = defaultPrisma,
+  db?: PrismaClient,
 ): Promise<string> {
+  db = db ?? (await getPrisma());
   const results = await getLessonResults(ownerId, lessonId, db);
   return toCsv(
     results.attempts.map((attempt) => ({
@@ -531,8 +609,9 @@ export async function exportLessonCsv(
 export async function exportClassCsv(
   ownerId: string,
   classId: string,
-  db: PrismaClient = defaultPrisma,
+  db?: PrismaClient,
 ): Promise<string> {
+  db = db ?? (await getPrisma());
   const classroom = await db.class.findFirst({
     where: { id: classId, ownerId },
     include: {

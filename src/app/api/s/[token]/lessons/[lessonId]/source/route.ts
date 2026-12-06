@@ -1,4 +1,4 @@
-import { prisma } from "@/server/db";
+import { getPrisma } from "@/server/db";
 import { AppError } from "@/lib/errors";
 import { withPublic } from "@/server/http";
 import { assertLessonInShare, requireStudentContext } from "@/server/student/guard";
@@ -31,13 +31,14 @@ export async function GET(
     const { share } = await requireStudentContext(request, token);
     assertLessonInShare(share, lessonId);
 
-    const lesson = await prisma.lesson.findUnique({
+    const db = await getPrisma();
+    const lesson = await db.lesson.findUnique({
       where: { id: lessonId },
       select: { storageKey: true, originalFilename: true },
     });
     if (!lesson?.storageKey) throw new AppError("not_found", "Source document not found", 404);
 
-    return serveStoredMedia(request, getStorage(), {
+    return serveStoredMedia(request, await getStorage(), {
       key: lesson.storageKey,
       contentType: "application/pdf",
       headers: { "content-disposition": inlineContentDisposition(lesson.originalFilename) },

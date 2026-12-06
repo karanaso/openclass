@@ -1,5 +1,8 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { parseEnv } from "@/lib/env";
+import { parseEnv, validateSqliteDataDir } from "@/lib/env";
 
 const base = {
   DATABASE_URL: "postgresql://user:pass@localhost:5432/db",
@@ -12,10 +15,44 @@ describe("parseEnv", () => {
     const env = parseEnv(base);
     expect(env.DEFAULT_LOCALE).toBe("el");
     expect(env.AI_PROVIDER).toBe("mock");
+    expect(env.DB_PROVIDER).toBe("postgresql");
   });
 
-  it("rejects a missing database URL", () => {
+  it("rejects a missing database URL in PostgreSQL mode", () => {
     expect(() => parseEnv({ ...base, DATABASE_URL: undefined })).toThrow(/DATABASE_URL/);
+  });
+
+  it("accepts SQLite without a database URL", () => {
+    const env = parseEnv({ ...base, DB_PROVIDER: "sqlite", DATABASE_URL: undefined });
+    expect(env.DB_PROVIDER).toBe("sqlite");
+    expect(env.SQLITE_DATA_DIR).toBe("./data/sqlite");
+    expect(env.DATABASE_URL).toBeUndefined();
+  });
+
+  it("rejects an unsupported database provider", () => {
+    expect(() => parseEnv({ ...base, DB_PROVIDER: "mysql" })).toThrow(/DB_PROVIDER/);
+  });
+
+  it("validates a writable SQLite directory", () => {
+    const dir = mkdtempSync(join(tmpdir(), "lessonlab-sqlite-"));
+    try {
+      expect(() => validateSqliteDataDir(parseEnv({ ...base, DB_PROVIDER: "sqlite", SQLITE_DATA_DIR: dir }))).not.toThrow();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects an unusable SQLite directory", () => {
+    const dir = mkdtempSync(join(tmpdir(), "lessonlab-sqlite-file-"));
+    const file = join(dir, "not-a-directory");
+    writeFileSync(file, "x");
+    try {
+      expect(() =>
+        validateSqliteDataDir(parseEnv({ ...base, DB_PROVIDER: "sqlite", SQLITE_DATA_DIR: file })),
+      ).toThrow(/SQLITE_DATA_DIR/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("rejects a short auth secret", () => {

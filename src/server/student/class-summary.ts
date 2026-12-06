@@ -1,5 +1,5 @@
 import type { PrismaClient } from "@prisma/client";
-import { prisma as defaultPrisma } from "@/server/db";
+import { getPrisma } from "@/server/db";
 import { listCompletedQuestionnairePercentages } from "@/server/repositories/attempts";
 
 export const MIN_CLASS_ATTEMPTS = 3;
@@ -24,8 +24,9 @@ function bandForPercentage(percentage: number): ClassScoreBand {
 export async function getLessonQuestionnaireSummary(
   lessonId: string,
   currentPercentage: number,
-  db: PrismaClient = defaultPrisma,
+  db?: PrismaClient,
 ): Promise<ClassSummary | null> {
+  db = db ?? (await getPrisma());
   const percentages = await listCompletedQuestionnairePercentages(lessonId, db);
   if (percentages.length < MIN_CLASS_ATTEMPTS) return null;
 

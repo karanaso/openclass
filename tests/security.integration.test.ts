@@ -47,7 +47,7 @@ beforeAll(async () => {
   await redis.closeRedis();
   queueModule = await import("@/server/queue");
   await queueModule.closeLessonQueue();
-  prisma = (await import("@/server/db")).prisma;
+  prisma = (await import("@/server/db")).getPostgresClientForTests();
   accounts = await import("./helpers/accounts");
   owner = await accounts.createTestUser(prisma);
   cookie = await accounts.sessionCookieFor(owner);
@@ -278,7 +278,7 @@ describe("security smoke", () => {
     const lesson = await createLesson("Source-document");
     const other = await createLesson("Other-document");
     const bytes = Buffer.from("%PDF-1.4\nsource material\n");
-    await getStorage().put(lesson.storageKey, new Uint8Array(bytes));
+    await (await getStorage()).put(lesson.storageKey, new Uint8Array(bytes));
     await prisma.lesson.update({
       where: { id: lesson.id },
       data: { originalFilename: `Μάθημα "1".pdf` },

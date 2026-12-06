@@ -1,7 +1,7 @@
 import type { Class, Lesson, PrismaClient } from "@prisma/client";
 import { AppError, isAppError } from "@/lib/errors";
 import { isLessonAccessCode } from "@/lib/lesson-code";
-import { prisma as defaultPrisma } from "@/server/db";
+import { getPrisma } from "@/server/db";
 import { assertCodeLookupAllowed, clearCodeFailures, recordCodeFailure } from "@/server/auth/rate-limit";
 import { resolveShareToken } from "@/server/services/share-links";
 
@@ -23,8 +23,9 @@ export type StudentAccess = {
 
 export async function resolveStudentAccess(
   identifier: string,
-  db: PrismaClient = defaultPrisma,
+  db?: PrismaClient,
 ): Promise<StudentAccess> {
+  db = db ?? (await getPrisma());
   if (isLessonAccessCode(identifier)) {
     const lesson = await db.lesson.findUnique({
       where: { accessCode: identifier },
@@ -57,8 +58,9 @@ export async function resolveStudentAccess(
 export async function resolveAccessCodeWithThrottle(
   code: string,
   ip: string,
-  db: PrismaClient = defaultPrisma,
+  db?: PrismaClient,
 ): Promise<StudentAccess> {
+  db = db ?? (await getPrisma());
   await assertCodeLookupAllowed(ip);
   try {
     const access = await resolveStudentAccess(code, db);

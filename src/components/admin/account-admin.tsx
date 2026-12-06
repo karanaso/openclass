@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 
 type Account = {
@@ -52,7 +53,6 @@ export function AccountAdmin({ initialUsers, initialRegistrationEnabled, initial
   const [copyingInviteId, setCopyingInviteId] = useState<string | null>(null);
   const [copiedInviteId, setCopiedInviteId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<Account | null>(null);
-  const [deleteConfirmation, setDeleteConfirmation] = useState("");
 
   async function toggleRegistration() {
     setPending("registration");
@@ -162,7 +162,7 @@ export function AccountAdmin({ initialUsers, initialRegistrationEnabled, initial
   }
 
   async function deleteUser() {
-    if (!deleting || deleteConfirmation !== deleting.username) return;
+    if (!deleting) return;
     setPending(deleting.id);
     setError(null);
     try {
@@ -174,7 +174,6 @@ export function AccountAdmin({ initialUsers, initialRegistrationEnabled, initial
       if (!response.ok) throw new Error((await readError(response)) ?? t("error"));
       setUsers((current) => current.filter((item) => item.id !== deleting.id));
       setDeleting(null);
-      setDeleteConfirmation("");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : t("error"));
     } finally {
@@ -340,8 +339,8 @@ export function AccountAdmin({ initialUsers, initialRegistrationEnabled, initial
                             size="sm"
                             variant="destructive"
                             onClick={() => {
+                              setError(null);
                               setDeleting(user);
-                              setDeleteConfirmation("");
                             }}
                           >
                             {t("deleteUser")}
@@ -357,38 +356,28 @@ export function AccountAdmin({ initialUsers, initialRegistrationEnabled, initial
         </CardContent>
       </Card>
 
-      {deleting ? (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-black/50 px-4">
-          <Card className="w-full max-w-md">
-            <CardHeader>
-              <CardTitle>{t("deleteTitle", { username: deleting.username })}</CardTitle>
-              <CardDescription>{t("deleteDescription")}</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <p className="text-sm">{t("deletePrompt")}</p>
-              <Input
-                value={deleteConfirmation}
-                onChange={(event) => setDeleteConfirmation(event.target.value)}
-                autoFocus
-                data-testid="delete-confirm-input"
-              />
-              <div className="flex justify-end gap-2">
-                <Button variant="outline" onClick={() => setDeleting(null)}>
-                  {t("cancel")}
-                </Button>
-                <Button
-                  variant="destructive"
-                  onClick={deleteUser}
-                  disabled={deleteConfirmation !== deleting.username || pending === deleting.id}
-                  data-testid="confirm-delete-user"
-                >
-                  {t("confirmDelete")}
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-      ) : null}
+      <ConfirmDialog
+        open={deleting !== null}
+        title={deleting ? t("deleteTitle", { username: deleting.username }) : ""}
+        description={t("deleteDescription")}
+        confirmLabel={t("confirmDelete")}
+        cancelLabel={t("cancel")}
+        pending={deleting ? pending === deleting.id : false}
+        error={error}
+        confirmation={{
+          label: t("deletePrompt"),
+          value: deleting?.username ?? "",
+          inputTestId: "delete-confirm-input",
+        }}
+        onConfirm={deleteUser}
+        onCancel={() => {
+          if (pending) return;
+          setDeleting(null);
+          setError(null);
+        }}
+        confirmTestId="confirm-delete-user"
+        testId="delete-user-dialog"
+      />
     </div>
   );
 }

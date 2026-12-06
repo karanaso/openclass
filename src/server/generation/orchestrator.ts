@@ -3,7 +3,7 @@ import { getEnv } from "@/lib/env";
 import { AppError } from "@/lib/errors";
 import { logger } from "@/lib/logger";
 import { normalizeLessonTopics, type LessonTopics } from "@/lib/topics";
-import { prisma as defaultPrisma } from "@/server/db";
+import { getPrisma } from "@/server/db";
 import { publishArtifacts } from "@/server/repositories/publication";
 import { setLessonStatus } from "@/server/repositories/lesson-status";
 import { chunkPages, PROMPT_VERSION, selectTopicPages } from "./prompts";
@@ -32,7 +32,7 @@ export type GenerationResult = {
 };
 
 export async function generateLessonContent(lessonId: string, options: GenerateOptions = {}): Promise<GenerationResult> {
-  const db = options.db ?? defaultPrisma;
+  const db = options.db ?? (await getPrisma());
   const env = getEnv();
   const lesson = await db.lesson.findUnique({
     where: { id: lessonId },

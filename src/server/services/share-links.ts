@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import type { PrismaClient } from "@prisma/client";
-import { prisma as defaultPrisma } from "@/server/db";
+import { getPrisma } from "@/server/db";
 import { AppError, ValidationError } from "@/lib/errors";
 import { requireOwnedShareLink } from "@/server/repositories/ownership";
 
@@ -26,8 +26,9 @@ export function newShareToken(): string {
 export async function createShareLink(
   ownerId: string,
   input: unknown,
-  db: PrismaClient = defaultPrisma,
+  db?: PrismaClient,
 ) {
+  db = db ?? (await getPrisma());
   const parsed = shareLinkInputSchema.parse(input);
   if (parsed.classId) {
     const classroom = await db.class.findFirst({
@@ -61,8 +62,9 @@ export async function createShareLink(
 export async function listShareLinks(
   ownerId: string,
   input: { classId?: string; lessonId?: string },
-  db: PrismaClient = defaultPrisma,
+  db?: PrismaClient,
 ) {
+  db = db ?? (await getPrisma());
   if (!input.classId && !input.lessonId) {
     throw new ValidationError("Provide classId or lessonId");
   }
@@ -92,13 +94,15 @@ export async function listShareLinks(
 export async function revokeShareLink(
   ownerId: string,
   id: string,
-  db: PrismaClient = defaultPrisma,
+  db?: PrismaClient,
 ) {
+  db = db ?? (await getPrisma());
   const link = await requireOwnedShareLink(ownerId, id, db);
   return db.shareLink.update({ where: { id: link.id }, data: { revokedAt: new Date() } });
 }
 
-export async function resolveShareToken(token: string, db: PrismaClient = defaultPrisma) {
+export async function resolveShareToken(token: string, db?: PrismaClient) {
+  db = db ?? (await getPrisma());
   const link = await db.shareLink.findUnique({
     where: { tokenHash: hashShareToken(token) },
     include: {

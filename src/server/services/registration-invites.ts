@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { AppError, ConflictError, NotFoundError } from "@/lib/errors";
 import { getEnv } from "@/lib/env";
-import { prisma as defaultPrisma } from "@/server/db";
+import { getPrisma } from "@/server/db";
 import { decryptSecret, encryptSecret } from "@/server/auth/secret-box";
 
 export function hashInviteToken(token: string): string {
@@ -13,9 +13,10 @@ export function newInviteToken(): string {
   return randomBytes(32).toString("base64url");
 }
 
-export function registrationUrlForToken(token: string): string {
+export function registrationUrlForToken(token: string, origin?: string): string {
   const env = getEnv();
-  const url = new URL(`/${env.DEFAULT_LOCALE}/login`, env.APP_BASE_URL);
+  const base = env.DB_PROVIDER === "sqlite" ? (origin ?? env.APP_BASE_URL) : env.APP_BASE_URL;
+  const url = new URL(`/${env.DEFAULT_LOCALE}/login`, base);
   url.searchParams.set("invite", token);
   return url.toString();
 }
@@ -40,7 +41,8 @@ function inviteSummary(invite: {
   };
 }
 
-export async function createRegistrationInvite(createdById: string, db: PrismaClient = defaultPrisma) {
+export async function createRegistrationInvite(createdById: string, db?: PrismaClient, origin?: string) {
+  db = db ?? (await getPrisma());
   const token = newInviteToken();
   const invite = await db.registrationInvite.create({
     data: {
@@ -49,10 +51,11 @@ export async function createRegistrationInvite(createdById: string, db: PrismaCl
       createdById,
     },
   });
-  return { invite: inviteSummary(invite), token, url: registrationUrlForToken(token) };
+  return { invite: inviteSummary(invite), token, url: registrationUrlForToken(token, origin) };
 }
 
-export async function listRegistrationInvites(db: PrismaClient = defaultPrisma) {
+export async function listRegistrationInvites(db?: PrismaClient) {
+  db = db ?? (await getPrisma());
   const invites = await db.registrationInvite.findMany({
     orderBy: { createdAt: "desc" },
     select: {
@@ -67,7 +70,8 @@ export async function listRegistrationInvites(db: PrismaClient = defaultPrisma) 
   return invites.map(inviteSummary);
 }
 
-export async function revokeRegistrationInvite(id: string, db: PrismaClient = defaultPrisma) {
+export async function revokeRegistrationInvite(id: string, db?: PrismaClient) {
+  db = db ?? (await getPrisma());
   const invite = await db.registrationInvite.findUnique({ where: { id } });
   if (!invite) throw new NotFoundError("Invite not found");
   if (invite.usedAt) throw new ConflictError("This invite has already been used");
@@ -80,7 +84,8 @@ export async function revokeRegistrationInvite(id: string, db: PrismaClient = de
   return inviteSummary(updated);
 }
 
-export async function getRegistrationInviteLink(id: string, db: PrismaClient = defaultPrisma) {
+export async function getRegistrationInviteLink(id: string, db?: PrismaClient, origin?: string) {
+  db = db ?? (await getPrisma());
   const invite = await db.registrationInvite.findUnique({ where: { id } });
   if (!invite) throw new NotFoundError("Invite not found");
   if (invite.usedAt || invite.revokedAt) {
@@ -97,7 +102,7 @@ export async function getRegistrationInviteLink(id: string, db: PrismaClient = d
     throw new AppError("invite_link_unavailable", "This invite link cannot be recovered", 409);
   }
 
-  return { url: registrationUrlForToken(token), invite: inviteSummary(invite) };
+  return { url: registrationUrlForToken(token, origin), invite: inviteSummary(invite) };
 }
 
 export async function findUsableInvite(

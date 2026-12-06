@@ -22,7 +22,17 @@ The system SHALL let the teacher create a share link for a class or for a single
 
 ### Requirement: Share link revocation and expiry
 
-The system SHALL let the teacher revoke a share link immediately and SHALL support an optional expiry date.
+The system SHALL let the teacher revoke a share link immediately after confirmation through the in-app confirmation dialog and SHALL support an optional expiry date.
+
+#### Scenario: Revocation is confirmed first
+
+- **WHEN** the teacher activates revoke for a share link
+- **THEN** the dialog states that students using that link will lose access before any revocation request is sent
+
+#### Scenario: Revocation cancelled
+
+- **WHEN** the teacher dismisses the revocation dialog
+- **THEN** the share link remains active and unchanged
 
 #### Scenario: Revoked link
 

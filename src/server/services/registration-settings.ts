@@ -1,5 +1,5 @@
 import { Prisma, type PrismaClient } from "@prisma/client";
-import { prisma as defaultPrisma } from "@/server/db";
+import { getPrisma } from "@/server/db";
 
 export const APP_SETTINGS_ID = "singleton";
 
@@ -9,8 +9,9 @@ export type RegistrationSettings = {
 };
 
 export async function getRegistrationSettings(
-  db: PrismaClient = defaultPrisma,
+  db?: PrismaClient,
 ): Promise<RegistrationSettings> {
+  db = db ?? (await getPrisma());
   await db.appSetting.upsert({
     where: { id: APP_SETTINGS_ID },
     create: { id: APP_SETTINGS_ID },
@@ -41,8 +42,9 @@ export async function lockRegistrationSettings(
 
 export async function setRegistrationEnabled(
   enabled: boolean,
-  db: PrismaClient = defaultPrisma,
+  db?: PrismaClient,
 ): Promise<RegistrationSettings> {
+  db = db ?? (await getPrisma());
   return db.$transaction(async (tx) => {
     await lockRegistrationSettings(tx);
     const settings = await tx.appSetting.update({

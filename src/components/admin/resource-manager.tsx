@@ -8,6 +8,7 @@ import { parseResourceUrl } from "@/lib/resources";
 import { Alert } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input, Textarea } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { LessonResourceView } from "@/server/services/resources";
@@ -48,6 +49,8 @@ export function ResourceManager({
   const [suggesting, setSuggesting] = useState(false);
   const [suggestionMessage, setSuggestionMessage] = useState<string | null>(null);
   const [suggestionError, setSuggestionError] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<LessonResourceView | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const parsed = url.trim() ? parseResourceUrl(url) : null;
   const detectedKind = parsed?.ok ? parsed.value.kind : null;
@@ -190,17 +193,27 @@ export function ResourceManager({
     }
   }
 
-  async function remove(id: string) {
-    if (!window.confirm(t("resourceDeleteConfirm"))) return;
+  async function remove() {
+    if (!deleteTarget) return;
+    const id = deleteTarget.id;
+    setDeleteError(null);
     setRowStatus((current) => ({ ...current, [id]: "saving" }));
+    setRowErrors((current) => {
+      if (!current[id]) return current;
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
     try {
       const response = await fetch(`/api/admin/lessons/${lessonId}/resources/${id}`, { method: "DELETE" });
       if (!response.ok) throw new Error("delete failed");
       setResources((current) => current.filter((item) => item.id !== id));
+      setDeleteTarget(null);
       router.refresh();
     } catch {
       setRowStatus((current) => ({ ...current, [id]: "error" }));
       setRowErrors((current) => ({ ...current, [id]: t("resourceDeleteFailed") }));
+      setDeleteError(t("resourceDeleteFailed"));
     }
   }
 
@@ -367,7 +380,10 @@ export function ResourceManager({
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => remove(resource.id)}
+                onClick={() => {
+                  setDeleteError(null);
+                  setDeleteTarget(resource);
+                }}
                 disabled={status === "saving"}
                 data-testid={`resource-delete-${index}`}
               >
@@ -536,6 +552,23 @@ export function ResourceManager({
           </div>
         ) : null}
       </CardContent>
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title={t("resourceDeleteTitle")}
+        description={t("resourceDeleteConfirm", { title: deleteTarget?.title ?? "" })}
+        confirmLabel={t("resourceDelete")}
+        cancelLabel={tc("cancel")}
+        pending={deleteTarget ? rowStatus[deleteTarget.id] === "saving" : false}
+        error={deleteError}
+        onConfirm={remove}
+        onCancel={() => {
+          if (deleteTarget && rowStatus[deleteTarget.id] === "saving") return;
+          setDeleteTarget(null);
+          setDeleteError(null);
+        }}
+        testId="resource-delete-dialog"
+      />
     </Card>
   );
 }

@@ -3,7 +3,7 @@ import path from "node:path";
 import type { PrismaClient } from "@prisma/client";
 import { getEnv } from "@/lib/env";
 import { AppError } from "@/lib/errors";
-import { prisma as defaultPrisma } from "@/server/db";
+import { getPrisma } from "@/server/db";
 import { getPdfPageCount } from "@/server/pdf/extract";
 import { enqueueStage } from "@/server/queue";
 import { assignAccessCode, isAccessCodeUniqueViolation } from "@/server/services/lesson-access-codes";
@@ -84,8 +84,8 @@ export async function ingestUploads(
   files: File[],
   options: IngestOptions = {},
 ): Promise<UploadFileResult[]> {
-  const db = options.db ?? defaultPrisma;
-  const storage = options.storage ?? getStorage();
+  const db = options.db ?? (await getPrisma());
+  const storage = options.storage ?? (await getStorage());
   const env = getEnv();
 
   const classroom = await db.class.findFirst({

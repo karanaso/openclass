@@ -162,7 +162,7 @@ The system SHALL export a lesson's or class's results as a CSV file containing s
 
 ### Requirement: Result privacy and deletion
 
-The system SHALL expose an attempt's individual result only to the teacher and to the student who created it, SHALL expose only aggregate non-identifying class statistics to a student, and SHALL let the teacher delete an individual attempt or all attempts for a lesson.
+The system SHALL expose an attempt's individual result only to the teacher and to the student who created it, SHALL expose only aggregate non-identifying class statistics to a student, and SHALL let the teacher delete an individual attempt or all attempts for a lesson after confirming through the in-app confirmation dialog.
 
 #### Scenario: Student sees only own result
 
@@ -171,8 +171,18 @@ The system SHALL expose an attempt's individual result only to the teacher and t
 
 #### Scenario: Teacher deletes attempt
 
-- **WHEN** the teacher deletes an attempt
+- **WHEN** the teacher confirms deletion of an attempt
 - **THEN** it is removed from lists, statistics, and exports and cannot be recovered
+
+#### Scenario: Attempt deletion is confirmed first
+
+- **WHEN** the teacher activates delete for a student attempt
+- **THEN** the dialog names the student and states that the attempt and its contribution to results will be removed before any deletion request is sent
+
+#### Scenario: Attempt deletion cancelled
+
+- **WHEN** the teacher dismisses the attempt deletion dialog
+- **THEN** the attempt remains in the results lists, statistics, and exports
 
 ### Requirement: Minimal personal data
 
@@ -278,3 +288,32 @@ Self-assessment data SHALL remain separate from scores, pass status, graded aver
 
 - **WHEN** self-assessment statistics are shown
 - **THEN** they contain no student names, schools, attempt identifiers, or individual ratings
+
+### Requirement: Lesson detail dashboard
+
+The admin lesson detail page SHALL show a dashboard summary for that lesson without requiring navigation to the separate results page. The summary SHALL include attempt count, unique student count, graded average percentage, pass rate, and self-assessment participation, and SHALL link to the full lesson results.
+
+#### Scenario: Summary on the lesson page
+
+- **WHEN** the owning teacher opens a lesson's admin detail page that has completed attempts
+- **THEN** the page shows the lesson's attempt count, unique student count, average percentage, pass rate, and self-assessment participation
+
+#### Scenario: Empty dashboard state
+
+- **WHEN** the lesson has no completed attempts
+- **THEN** the lesson page shows an empty dashboard state instead of zero-value statistics
+
+#### Scenario: Link to full results
+
+- **WHEN** the teacher views the lesson dashboard summary
+- **THEN** a link opens the existing full lesson results page for that lesson
+
+#### Scenario: Practice attempts excluded from graded figures
+
+- **WHEN** a lesson has Memory Match practice attempts alongside graded attempts
+- **THEN** the dashboard counts the practice activity separately and does not include it in the average percentage or pass rate
+
+#### Scenario: Another teacher's lesson
+
+- **WHEN** a teacher opens a lesson they do not own
+- **THEN** the dashboard summary is not shown

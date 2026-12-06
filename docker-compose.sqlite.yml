@@ -1,0 +1,73 @@
+name: lessonlab-sqlite
+
+services:
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  web:
+    build:
+      context: .
+      target: web
+    image: lessonlab-app:latest
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      DB_PROVIDER: sqlite
+      SQLITE_DATA_DIR: /data/sqlite
+      APP_BASE_URL: ${APP_BASE_URL:-http://localhost:3100}
+      REDIS_URL: redis://redis:6379
+      STORAGE_ROOT: /data/media
+    ports:
+      - "3100:3000"
+    volumes:
+      - media:/data
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  worker:
+    image: lessonlab-worker:latest
+    build:
+      context: .
+      target: worker
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      DB_PROVIDER: sqlite
+      SQLITE_DATA_DIR: /data/sqlite
+      APP_BASE_URL: ${APP_BASE_URL:-http://localhost:3100}
+      REDIS_URL: redis://redis:6379
+      STORAGE_ROOT: /data/media
+    volumes:
+      - media:/data
+    depends_on:
+      web:
+        condition: service_healthy
+
+volumes:
+  redisdata:
+  media:

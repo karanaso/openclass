@@ -1,5 +1,5 @@
 import type { PrismaClient } from "@prisma/client";
-import { prisma as defaultPrisma } from "@/server/db";
+import { getPrisma } from "@/server/db";
 import { AppError, NotFoundError } from "@/lib/errors";
 import { logger } from "@/lib/logger";
 import { parseLessonTopics, type LessonTopics } from "@/lib/topics";
@@ -37,7 +37,7 @@ export async function suggestLessonResources(
   lessonId: string,
   options: SuggestResourcesOptions = {},
 ): Promise<CreateSuggestedResourcesResult> {
-  const db = options.db ?? defaultPrisma;
+  const db = options.db ?? (await getPrisma());
   const lesson = await db.lesson.findFirst({
     where: { id: lessonId, class: { ownerId } },
     include: { pages: { orderBy: { pageNumber: "asc" } } },

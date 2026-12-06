@@ -1,4 +1,5 @@
 import { ForbiddenError, UnauthorizedError } from "@/lib/errors";
+import { getEnv } from "@/lib/env";
 import { getTeacherSession, getTeacherSessionFromRequest, type TeacherSession } from "./session";
 import { clientIpFromHeaders } from "./rate-limit";
 
@@ -33,6 +34,12 @@ export function assertSameOrigin(request: Request): void {
   if (!origin) return;
 
   const requestOrigin = new URL(request.url).origin;
+  if (getEnv().DB_PROVIDER === "sqlite") {
+    if (origin !== requestOrigin) {
+      throw new UnauthorizedError("Cross-origin request rejected");
+    }
+    return;
+  }
   const configured = process.env.APP_BASE_URL ? new URL(process.env.APP_BASE_URL).origin : requestOrigin;
   if (origin !== requestOrigin && origin !== configured) {
     throw new UnauthorizedError("Cross-origin request rejected");

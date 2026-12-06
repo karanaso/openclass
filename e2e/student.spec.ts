@@ -249,6 +249,12 @@ test("students can learn, play, and be assessed from a share link", async ({ pag
   await expect(page.getByTestId("student-school")).toHaveValue("1ο Γυμνάσιο");
 
   // Teacher results dashboards
+  await page.goto(`/el/admin/lessons/${lessonId}`);
+  await expect(page.getByTestId("lesson-dashboard")).toBeVisible();
+  await expect(page.getByTestId("lesson-dashboard-attempts")).toContainText(/[1-9]/);
+  await expect(page.getByTestId("lesson-dashboard-average")).toContainText("%");
+  await expect(page.getByTestId("lesson-dashboard-participation")).toBeVisible();
+
   await page.goto(`/el/admin/lessons/${lessonId}/results`);
   await expect(page.getByText(`Μαθήτρια ${suffix}`).first()).toBeVisible();
   await expect(page.getByText("1ο Γυμνάσιο").first()).toBeVisible();
@@ -300,6 +306,8 @@ test("requires the school above the name and remembers it", async ({ page }) => 
 
   await loginAsTeacher(page);
   await page.goto(`/el/admin/lessons/${lessonId}`);
+  await expect(page.getByTestId("lesson-dashboard-empty")).toBeVisible();
+  await expect(page.getByTestId("lesson-dashboard-attempts")).toHaveCount(0);
   await page.getByTestId("create-share-link").click();
   const shareUrl = await page.getByTestId("share-url").inputValue();
   const token = shareUrl.split("/s/")[1];

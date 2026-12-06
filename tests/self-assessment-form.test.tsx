@@ -42,6 +42,10 @@ function renderForm() {
   return render(<SelfAssessmentForm token="token" lessonId="lesson-1" attemptId="attempt-1" />);
 }
 
+function renderEmbeddedForm() {
+  return render(<SelfAssessmentForm token="token" lessonId="lesson-1" attemptId="attempt-1" embedded />);
+}
+
 async function fillAllRatings(value = 4) {
   for (const item of SELF_ASSESSMENT_ITEMS) {
     fireEvent.click(screen.getByTestId(`self-assessment-rating-${item.id}-${value}`));
@@ -75,8 +79,34 @@ describe("self-assessment form", () => {
     expect(screen.getByTestId("self-assessment-submit")).toBeEnabled();
   });
 
-  it("submits all ratings and shows the stored confirmation", async () => {
+  it("renders in embedded mode without its own title, optional badge, or skip action and still submits", async () => {
     const stored = ratings();
+    const fetchMock = vi.fn((_url: string, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        return Promise.resolve(
+          jsonResponse({
+            selfAssessment: { ratings: stored, locale: "en", submittedAt: "2026-12-01T10:00:00.000Z" },
+          }),
+        );
+      }
+      return Promise.resolve(jsonResponse({ selfAssessment: null }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    renderEmbeddedForm();
+
+    await screen.findByTestId("self-assessment-form");
+    expect(screen.queryByText("title")).not.toBeInTheDocument();
+    expect(screen.queryByText("optional")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("self-assessment-skip")).not.toBeInTheDocument();
+    expect(document.querySelectorAll("[data-testid^='self-assessment-rating-']")).toHaveLength(50);
+
+    await fillRatings(stored);
+    fireEvent.click(screen.getByTestId("self-assessment-submit"));
+
+    expect(await screen.findByTestId("self-assessment-confirmation")).toBeInTheDocument();
+  });
+
+  it("submits all ratings and shows the stored confirmation", async () => {    const stored = ratings();
     const fetchMock = vi.fn((_url: string, init?: RequestInit) => {
       if (init?.method === "POST") {
         return Promise.resolve(

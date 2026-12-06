@@ -23,7 +23,7 @@ APP_BASE_URL=https://lessons.example.com
 
 `.env` is never copied into the image (see `.dockerignore`). It is injected by Compose at runtime.
 
-## Start
+## Start with PostgreSQL (default)
 
 ```bash
 docker compose build
@@ -42,6 +42,60 @@ Services:
 
 The worker starts only after the web health check passes, which guarantees migrations ran.
 
+## Start with SQLite and host-based tenants
+
+SQLite is an opt-in backend. It is supported for local development and small self-hosted deployments, and each request host gets its own database:
+
+| Host | Tenant | Database |
+| --- | --- | --- |
+| `lessons.example.com` | `main` | `main.db` |
+| `www.lessons.example.com` | `main` | `main.db` |
+| `app1.lessons.example.com` | `app1` | `app1.db` |
+| `app2.lessons.example.com` | `app2` | `app2.db` |
+
+Set:
+
+```bash
+DB_PROVIDER=sqlite
+SQLITE_DATA_DIR=./data/sqlite
+TENANT_BASE_DOMAIN=lessons.example.com
+APP_BASE_URL=https://lessons.example.com
+STORAGE_ROOT=./data
+```
+
+`DATABASE_URL` is not required in SQLite mode. Do not set it to a PostgreSQL URL at the same time; the app ignores PostgreSQL data when SQLite is selected.
+
+Run the Compose variant without PostgreSQL:
+
+```bash
+docker compose -f docker-compose.sqlite.yml up -d --build
+curl -fsS http://localhost:3100/api/health
+```
+
+`docker-compose.sqlite.yml` keeps SQLite databases in the `media` volume under `/data/sqlite` and uploads under `/data/media`. The default `docker-compose.yml` still starts PostgreSQL.
+
+The first request for a new subdomain creates its database and applies every pending SQLite migration before serving the request. The `main.db` database is also prepared at container start. Migrations are checked in under `prisma/sqlite/migrations`; each applied migration is recorded in the database.
+
+### Isolation
+
+Every host is a fully isolated tenant: accounts, classes, lessons, results, access codes, share links, uploaded files, and queued jobs all belong to that host's database and storage root. A session cookie or resource identifier from `app1` does not resolve under `app2`.
+
+### Domain and proxy requirements
+
+- Point the base domain and wildcard subdomains at the reverse proxy.
+- Forward the original `Host` header (for example `proxy_set_header Host $host;` in nginx, or the default in Caddy). If the proxy rewrites the host to an internal name, every request falls back to `main`.
+- Automatic provisioning means anyone who can make a request to a wildcard host can create a tenant database. Restrict wildcard DNS or pre-provision tenants if that is a concern.
+- Nested labels such as `deep.app1.example.com` are rejected with HTTP 400 instead of creating a nested database.
+
+### Switching backends
+
+There is no automatic data conversion:
+
+- Setting `DB_PROVIDER=sqlite` on a PostgreSQL deployment starts with an empty SQLite dataset.
+- Setting `DB_PROVIDER=postgresql` again reads the existing PostgreSQL database and leaves SQLite files untouched.
+
+Back up before switching.
+
 ## Reverse proxy
 
 Terminate TLS in front of `web:3100` and forward:
@@ -52,11 +106,11 @@ lessons.example.com {
 }
 ```
 
-Set `APP_BASE_URL` to the public URL. Cookies are `Secure` when `NODE_ENV=production`.
+For host-based SQLite tenants, either list the subdomains or use a wildcard site block, and preserve the incoming host. Set `APP_BASE_URL` to the main public URL; in SQLite mode generated links use the active request host. Cookies are `Secure` when `NODE_ENV=production`.
 
 ## Health
 
-`GET /api/health` returns `200` with `{status:"ok", checks:{env,database,redis,storage}}` or `503` with `status:"degraded"` and the failing checks. The Compose healthcheck uses it.
+`GET /api/health` returns `200` with `{status:"ok", checks:{env,database,redis,storage}, backend, tenant}` or `503` with `status:"degraded"` and the failing checks. `backend` is `postgresql` or `sqlite`; `tenant` is the resolved tenant (`main` in PostgreSQL mode). The endpoint reports `400` for an unsupported tenant host. The Compose healthcheck uses it.
 
 ## Upgrades
 
@@ -68,16 +122,33 @@ docker compose up -d
 
 Migrations are forward-only. Take a backup before upgrading. Roll back by restoring the previous database and media snapshot and checking out the prior image tag.
 
+For SQLite, run `npm run db:migrate:sqlite` (or restart the all-in-one container) to prepare existing tenant databases. New tenants are migrated on first use.
+
 ### Multi-tenant account upgrade
 
 The account migration creates `User`, `AppSetting`, and `RegistrationInvite`, seeds the settings singleton with public registration enabled, and preserves existing classes under the reserved `legacy_unclaimed_owner` account. The first successful registration after the upgrade inherits those classes and becomes the super admin. Later accounts start empty.
 
 Keep `TEACHER_PASSWORD` and `TEACHER_PASSWORD_HASH` in the deployment environment until the new release is verified, because the prior image still requires them for rollback. Remove them after verification; the new image ignores them. If you roll back after accounts have been created, restore the pre-upgrade database snapshot—the prior image does not understand the new tables.
 
+## Backup and restore
+
+PostgreSQL keeps using `scripts/backup.sh` and `scripts/restore.sh`.
+
+For SQLite:
+
+```bash
+DB_PROVIDER=sqlite COMPOSE_FILE=docker-compose.sqlite.yml ./scripts/backup.sh
+DB_PROVIDER=sqlite COMPOSE_FILE=docker-compose.sqlite.yml \
+  ./scripts/restore.sh backups/sqlite-<stamp>.tar.gz backups/sqlite-<stamp>.tar.gz
+```
+
+The SQLite backup stops web and worker, archives `/data/sqlite` and `/data/media` from the media volume, then starts them again. Keep SQLite files on a local disk; WAL mode is not safe on network filesystems.
+
 ## Resource notes
 
 - Uploads are the main storage cost. Monitor `/data` and set `MAX_UPLOAD_BYTES`.
 - OpenAI spend is driven by text generation. Use the usage summary and `GENERATION_MAX_ATTEMPTS` to control retries.
+- SQLite allows one writer at a time per database. Use PostgreSQL for higher write concurrency.
 
 ## Single-container mode
 
@@ -102,7 +173,17 @@ docker logs -f lessonlab
 
 For a keyless local run, add `-e AI_PROVIDER=mock`.
 
-The container validates its environment before starting anything. A missing `AUTH_SECRET` or required OpenAI key exits non-zero with the failing variable in the log. The first start initializes PostgreSQL under `/data/postgres`, starts Redis with append-only persistence, applies Prisma migrations, and only then starts the web server and worker. The `HEALTHCHECK` reports healthy when `/api/health` returns `ok`; expect up to 60 seconds on the first start.
+To use SQLite instead of embedded PostgreSQL, add:
+
+```bash
+-e DB_PROVIDER=sqlite \
+-e SQLITE_DATA_DIR=/data/sqlite \
+-e TENANT_BASE_DOMAIN=localhost
+```
+
+In SQLite mode the container skips PostgreSQL, starts Redis, prepares `main.db`, and creates `app1.db`, `app2.db`, and so on as those subdomains receive their first request. `http://app1.localhost:3000` reaches the `app1` tenant on most systems.
+
+The container validates its environment before starting anything. A missing `AUTH_SECRET` or required OpenAI key exits non-zero with the failing variable in the log. The first PostgreSQL start initializes PostgreSQL under `/data/postgres`, starts Redis with append-only persistence, applies Prisma migrations, and only then starts the web server and worker. The `HEALTHCHECK` reports healthy when `/api/health` returns `ok`; expect up to 60 seconds on the first start.
 
 ### Configuration
 
@@ -111,111 +192,20 @@ The container validates its environment before starting anything. A missing `AUT
 | `AUTH_SECRET` | required | At least 32 characters; rotate to invalidate sessions. |
 | `OPENAI_API_KEY` | required for `AI_PROVIDER=openai` | Not needed when `AI_PROVIDER=mock`. |
 | `AI_PROVIDER` | `openai` | Set to `mock` to run without external AI calls. |
-| `APP_BASE_URL` | `http://localhost:3000` | Public origin used in share links and cookies. |
+| `DB_PROVIDER` | `postgresql` | Set to `sqlite` to use per-host SQLite databases. |
+| `DATABASE_URL` | loopback URL built from `POSTGRES_*` | Required only in PostgreSQL mode; set to use an external database. |
+| `SQLITE_DATA_DIR` | `./data/sqlite` (`/data/sqlite` in the container) | Tenant database directory in SQLite mode. |
+| `TENANT_BASE_DOMAIN` | hostname of `APP_BASE_URL` | Domain suffix used to derive tenant identifiers. |
+| `APP_BASE_URL` | `http://localhost:3000` | Public origin used in links and cookies. |
 | `POSTGRES_USER` | `lessonlab` | Embedded database role; used only when the cluster is first initialized. |
 | `POSTGRES_PASSWORD` | `lessonlab` | Embedded database password; used only when the cluster is first initialized. |
 | `POSTGRES_DB` | `lessonlab` | Embedded database name; used only when the cluster is first initialized. |
 | `POSTGRES_PORT` | `5432` | Loopback port for the embedded database. |
 | `REDIS_PORT` | `6379` | Loopback port for the embedded Redis. |
-| `DATABASE_URL` | loopback URL built from `POSTGRES_*` | Set to use an external database instead. |
-| `REDIS_URL` | `redis://127.0.0.1:6379` | Set to use an external Redis instead. |
-| `STORAGE_ROOT` | `/data/media` | Uploaded lesson PDFs. |
 
-Changing `POSTGRES_USER`, `POSTGRES_PASSWORD`, or `POSTGRES_DB` after the first start does not rewrite the existing cluster. Keep the values stable, or remove the volume to start over. All application settings from `.env.example` still apply through `-e` flags or an env file; `.env` is not read from the image automatically.
+### SQLite limitations
 
-### Data layout and persistence
-
-Mount one volume at `/data`:
-
-| Path | Contents |
-| --- | --- |
-| `/data/postgres` | PostgreSQL data directory |
-| `/data/postgres-run` | PostgreSQL socket directory |
-| `/data/redis` | Redis append-only file |
-| `/data/media` | Uploaded lesson PDFs (`STORAGE_ROOT`) |
-
-Use a named volume (`-v lessonlab-data:/data`) or a bind mount owned by UID 1001. Deleting the volume destroys all state; the next start behaves like a fresh install.
-
-### Stop, upgrade, and back up
-
-```bash
-docker stop lessonlab
-docker rm lessonlab
-
-# build or pull the new image, then run the same command with the existing volume
-
-docker start lessonlab   # start an existing container again
-```
-
-Migrations run automatically on every start. There is no rollback of schema changes; take a backup first.
-
-Backups of the all-in-one container must be taken with the container stopped:
-
-```bash
-docker stop lessonlab
-mkdir -p backups
-docker run --rm \
-  -v lessonlab-data:/data \
-  -v "$PWD/backups:/backup" \
-  --entrypoint tar lessonlab:all-in-one \
-  czf "/backup/allinone-$(date +%Y%m%d-%H%M%S).tar.gz" -C /data .
-docker start lessonlab
-```
-
-If you need per-database dumps, run `pg_dump` inside the running container first and copy `/data/media` separately; do not copy the live PostgreSQL directory.
-
-### Moving from Compose
-
-There is no in-place migration. Create a `pg_dump` from the Compose database, copy the Compose media volume, start the single-container image with a fresh `/data` volume, restore the dump into the embedded database, and place the media under `/data/media`. Roll back by returning to the Compose stack with its original volumes.
-
-### Health and logs
-
-```bash
-docker inspect --format '{{.State.Health.Status}}' lessonlab
-docker logs -f lessonlab
-docker exec lessonlab psql -h /data/postgres-run -U lessonlab -d lessonlab -c 'select 1'
-```
-
-The container exits non-zero if the web server, worker, PostgreSQL, or Redis stops unexpectedly, and `docker stop` shuts them down cleanly within the grace period.
-
-### Limitations
-
-- Not horizontally scalable: one container owns one database and one worker.
-- No replication, point-in-time recovery, or external database operations.
-- PostgreSQL, Redis, and the web app share the container's CPU and memory.
-- Backups and upgrades require stopping the container; there is no hot-backup tooling.
-- `linux/amd64` only.
-- Secrets arrive through environment variables, so they are visible to users who can inspect the container.
-- Use the Compose stack for production workloads that need scaling, isolation, or managed backups.
-
-### Publishing the image
-
-The push script builds the `all-in-one` target for `linux/amd64` and publishes `latest`, the short git SHA, and an optional version to `karanaso/openclass`:
-
-```bash
-docker login
-
-./scripts/docker-push.sh              # latest + <sha>
-./scripts/docker-push.sh 0.2.0        # also :0.2.0
-DRY_RUN=1 ./scripts/docker-push.sh    # print the command without building or pushing
-DOCKER_IMAGE_REPO=example/app ./scripts/docker-push.sh
-```
-
-The script requires Docker with buildx and refuses to push without Docker Hub credentials unless `DRY_RUN=1`. Override the platform with `PLATFORM=linux/arm64` only if you have added support and tested it.
-
-`latest` is always published, including when you pass a version argument. If `DOCKER_IMAGE_REPO` includes a tag or digest, the script strips it before building, so `DOCKER_IMAGE_REPO=karanaso/openclass:dev` still publishes `karanaso/openclass:latest`.
-
-## Secrets
-
-- Generate `AUTH_SECRET` with at least 32 random bytes.
-- Teacher accounts live in the database; there is no deployment password.
-- Rotate `AUTH_SECRET` to invalidate all teacher and student sessions.
-- Never commit `.env`; never bake it into an image.
-
-## Security checklist
-
-- TLS enabled and HTTP redirected to HTTPS.
-- `APP_BASE_URL` matches the public origin.
-- Backups running nightly (see `docs/operations.md`).
-- Disk and health alerts configured.
-- OpenAI key scoped to the project and rotated periodically.
+- SQLite mode is intended for a single host and modest write concurrency.
+- It does not support replication, clustering, or operation over a network filesystem.
+- Existing PostgreSQL data is not converted automatically.
+- The all-in-one image still contains PostgreSQL so the default mode is unchanged; SQLite mode simply does not start it.

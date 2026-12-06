@@ -4,6 +4,8 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { getEnv } from "@/lib/env";
 import { AppError } from "@/lib/errors";
+import { getRequestTenantId } from "@/server/db";
+import { tenantStorageRoot } from "@/server/tenancy";
 
 export function safeStorageKey(key: string): string {
   if (!key || key.includes("\0")) {
@@ -88,15 +90,27 @@ export class LocalStorage {
   }
 }
 
-let singleton: LocalStorage | null = null;
+const storageByRoot = new Map<string, LocalStorage>();
 
-export function getStorage(): LocalStorage {
-  if (!singleton) {
-    singleton = new LocalStorage(getEnv().STORAGE_ROOT);
+export function getStorageForTenant(tenantId: string): LocalStorage {
+  const env = getEnv();
+  const root =
+    env.DB_PROVIDER === "sqlite" ? tenantStorageRoot(env.STORAGE_ROOT, tenantId) : env.STORAGE_ROOT;
+  const resolved = path.resolve(root);
+  let storage = storageByRoot.get(resolved);
+  if (!storage) {
+    storage = new LocalStorage(resolved);
+    storageByRoot.set(resolved, storage);
   }
-  return singleton;
+  return storage;
+}
+
+export async function getStorage(): Promise<LocalStorage> {
+  const env = getEnv();
+  if (env.DB_PROVIDER === "postgresql") return getStorageForTenant("main");
+  return getStorageForTenant(await getRequestTenantId());
 }
 
 export function resetStorage(): void {
-  singleton = null;
+  storageByRoot.clear();
 }

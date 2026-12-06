@@ -35,7 +35,6 @@ describe("LessonAccessCode", () => {
   });
 
   it("regenerates the number after confirmation", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(JSON.stringify({ accessCode: "987654321" }), {
         status: 200,
@@ -47,26 +46,33 @@ describe("LessonAccessCode", () => {
 
     fireEvent.click(screen.getByTestId("refresh-lesson-access-code"));
 
+    expect(screen.getByTestId("access-code-dialog-description")).toHaveTextContent(
+      "will stop working for students",
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("access-code-dialog-confirm"));
+
     await waitFor(() => expect(screen.getByTestId("lesson-access-code-value")).toHaveTextContent("987654321"));
     expect(screen.getByText("New lesson number created.")).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith("/api/admin/lessons/lesson-1/access-code", { method: "POST" });
     expect(refresh).toHaveBeenCalled();
+    expect(screen.queryByTestId("access-code-dialog")).not.toBeInTheDocument();
   });
 
   it("does nothing when the confirmation is dismissed", () => {
-    vi.spyOn(window, "confirm").mockReturnValue(false);
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
     renderCode();
 
     fireEvent.click(screen.getByTestId("refresh-lesson-access-code"));
+    fireEvent.click(screen.getByTestId("access-code-dialog-cancel"));
 
     expect(fetchMock).not.toHaveBeenCalled();
     expect(screen.getByTestId("lesson-access-code-value")).toHaveTextContent("123456789");
   });
 
   it("keeps the current number and reports a failed regeneration", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue(
@@ -79,10 +85,12 @@ describe("LessonAccessCode", () => {
     renderCode();
 
     fireEvent.click(screen.getByTestId("refresh-lesson-access-code"));
+    fireEvent.click(screen.getByTestId("access-code-dialog-confirm"));
 
     expect(
       await screen.findByText("Could not change the lesson number. Try again."),
     ).toBeInTheDocument();
+    expect(screen.getByTestId("access-code-dialog")).toBeInTheDocument();
     expect(screen.getByTestId("lesson-access-code-value")).toHaveTextContent("123456789");
   });
 });

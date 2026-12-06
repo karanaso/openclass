@@ -1,5 +1,6 @@
-import { Prisma, type PrismaClient, type User } from "@prisma/client";
-import { prisma as defaultPrisma } from "@/server/db";
+import type { PrismaClient, User } from "@prisma/client";
+import { getPrisma } from "@/server/db";
+import { isPrismaError } from "@/server/prisma-errors";
 import { AppError } from "@/lib/errors";
 import { hashPassword, verifyPassword } from "./password";
 import { normalizeUsername } from "./username";
@@ -22,8 +23,9 @@ export type AuthenticationResult =
 export async function authenticateAccount(
   username: string,
   password: string,
-  db: PrismaClient = defaultPrisma,
+  db?: PrismaClient,
 ): Promise<AuthenticationResult> {
+  db = db ?? (await getPrisma());
   const user = await db.user.findUnique({
     where: { usernameNormalized: normalizeUsername(username) },
   });
@@ -38,8 +40,9 @@ export async function authenticateAccount(
 
 export async function registerAccount(
   input: RegisterAccountInput,
-  db: PrismaClient = defaultPrisma,
+  db?: PrismaClient,
 ): Promise<User> {
+  db = db ?? (await getPrisma());
   const passwordHash = await hashPassword(input.password);
   const username = input.username.trim();
   const usernameNormalized = normalizeUsername(username);
@@ -87,8 +90,5 @@ export async function registerAccount(
 }
 
 export function isUniqueUsernameError(error: unknown): boolean {
-  return (
-    error instanceof Prisma.PrismaClientKnownRequestError &&
-    error.code === "P2002"
-  );
+  return isPrismaError(error, "P2002");
 }

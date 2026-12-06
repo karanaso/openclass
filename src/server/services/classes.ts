@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { PrismaClient } from "@prisma/client";
-import { prisma as defaultPrisma } from "@/server/db";
+import { getPrisma } from "@/server/db";
 import { getStorage, type LocalStorage } from "@/server/storage";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import { requireOwnedClass, requireOwnedLesson } from "@/server/repositories/ownership";
@@ -25,7 +25,8 @@ export const lessonTitleSchema = z
 
 export const lessonTitleUpdateSchema = z.object({ title: lessonTitleSchema });
 
-export async function listClasses(ownerId: string, db: PrismaClient = defaultPrisma) {
+export async function listClasses(ownerId: string, db?: PrismaClient) {
+  db = db ?? (await getPrisma());
   return db.class.findMany({
     where: { ownerId },
     orderBy: [{ position: "asc" }, { createdAt: "asc" }],
@@ -33,7 +34,8 @@ export async function listClasses(ownerId: string, db: PrismaClient = defaultPri
   });
 }
 
-export async function createClass(ownerId: string, input: unknown, db: PrismaClient = defaultPrisma) {
+export async function createClass(ownerId: string, input: unknown, db?: PrismaClient) {
+  db = db ?? (await getPrisma());
   const parsed = classInputSchema.parse(input);
   const aggregate = await db.class.aggregate({
     where: { ownerId },
@@ -54,8 +56,9 @@ export async function updateClass(
   ownerId: string,
   id: string,
   input: unknown,
-  db: PrismaClient = defaultPrisma,
+  db?: PrismaClient,
 ) {
+  db = db ?? (await getPrisma());
   const parsed = classUpdateSchema.parse(input);
   const existing = await requireOwnedClass(ownerId, id, db);
   return db.class.update({
@@ -71,8 +74,9 @@ export async function updateClass(
 export async function reorderClasses(
   ownerId: string,
   ids: string[],
-  db: PrismaClient = defaultPrisma,
+  db?: PrismaClient,
 ) {
+  db = db ?? (await getPrisma());
   if (!Array.isArray(ids) || ids.length === 0 || new Set(ids).size !== ids.length) {
     throw new ValidationError("Order must contain unique class ids");
   }
@@ -88,9 +92,11 @@ export async function reorderClasses(
 export async function deleteClass(
   ownerId: string,
   id: string,
-  db: PrismaClient = defaultPrisma,
-  storage: LocalStorage = getStorage(),
+  db?: PrismaClient,
+  storage?: LocalStorage,
 ) {
+  db = db ?? (await getPrisma());
+  storage = storage ?? (await getStorage());
   const existing = await db.class.findFirst({
     where: { id, ownerId },
     include: { lessons: { select: { id: true } } },
@@ -111,8 +117,9 @@ export async function deleteClass(
 export async function getClassWithLessons(
   ownerId: string,
   id: string,
-  db: PrismaClient = defaultPrisma,
+  db?: PrismaClient,
 ) {
+  db = db ?? (await getPrisma());
   const classroom = await db.class.findFirst({
     where: { id, ownerId },
     include: {
@@ -135,8 +142,9 @@ export async function getClassWithLessons(
 export async function getLessonDetail(
   ownerId: string,
   id: string,
-  db: PrismaClient = defaultPrisma,
+  db?: PrismaClient,
 ) {
+  db = db ?? (await getPrisma());
   const lesson = await db.lesson.findFirst({
     where: { id, class: { ownerId } },
     include: {
@@ -155,8 +163,9 @@ export async function updateLessonTitle(
   ownerId: string,
   id: string,
   input: unknown,
-  db: PrismaClient = defaultPrisma,
+  db?: PrismaClient,
 ) {
+  db = db ?? (await getPrisma());
   const parsed = lessonTitleUpdateSchema.parse(input);
   const existing = await requireOwnedLesson(ownerId, id, db);
   return db.lesson.update({ where: { id: existing.id }, data: { title: parsed.title } });
@@ -165,8 +174,9 @@ export async function updateLessonTitle(
 export async function listLessonsForClass(
   ownerId: string,
   classId: string,
-  db: PrismaClient = defaultPrisma,
+  db?: PrismaClient,
 ) {
+  db = db ?? (await getPrisma());
   await requireOwnedClass(ownerId, classId, db);
   return db.lesson.findMany({
     where: { classId },

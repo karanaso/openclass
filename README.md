@@ -18,10 +18,11 @@ Turn class PDFs into interactive lessons: study cards, a bilingual quiz bank, fo
 - PDF, cards, games, and questionnaire in one tabbed lesson
 - Server-authoritative scoring, attempts, per-question analytics, CSV export
 - Self-hosted Docker Compose stack with PostgreSQL and Redis
+- Optional SQLite backend with one isolated database per subdomain
 
 ## Stack
 
-Next.js 15 · TypeScript · PostgreSQL 16 · Prisma · Redis · BullMQ · OpenAI · Tailwind CSS
+Next.js 15 · TypeScript · PostgreSQL 16 or SQLite · Prisma · Redis · BullMQ · OpenAI · Tailwind CSS
 
 ## Local development
 
@@ -41,6 +42,19 @@ npm run worker       # background pipeline, in another terminal
 ```
 
 Set `AI_PROVIDER=mock` to develop without external keys.
+
+### SQLite without PostgreSQL
+
+To run the app without PostgreSQL, set the following in `.env` and skip the PostgreSQL container and `prisma migrate deploy`:
+
+```bash
+DB_PROVIDER=sqlite
+SQLITE_DATA_DIR=./data/sqlite
+TENANT_BASE_DOMAIN=localhost
+# DATABASE_URL is not required
+```
+
+Then run `npm run dev` and open `http://localhost:3000` for the `main` database, or `http://app1.localhost:3000` for the `app1` database. Each subdomain is a separate tenant with separate accounts, data, media, and worker jobs. The first request creates and migrates the tenant database. See `docs/deployment.md#start-with-sqlite-and-host-based-tenants`.
 
 ## Production
 
@@ -75,6 +89,8 @@ docker logs -f lessonlab
 To run without an OpenAI key, add `-e AI_PROVIDER=mock`.
 
 Everything persistent (PostgreSQL, Redis, and uploads) lives under `/data`, so keep the `lessonlab-data` volume. The first start initializes the database and applies migrations; later starts reuse it. Stop with `docker stop lessonlab`.
+
+Add `-e DB_PROVIDER=sqlite -e SQLITE_DATA_DIR=/data/sqlite -e TENANT_BASE_DOMAIN=localhost` to run the same image without embedded PostgreSQL.
 
 This mode is not a replacement for the Compose stack: it does not scale horizontally and has no built-in replication or backup. See `docs/deployment.md#single-container-mode` for configuration, upgrades, backups, and limitations, and run `./scripts/docker-push.sh` to publish the image to Docker Hub.
 

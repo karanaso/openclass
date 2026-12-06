@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { PrismaClient } from "@prisma/client";
-import { prisma as defaultPrisma } from "@/server/db";
+import { getPrisma } from "@/server/db";
 import { NotFoundError } from "@/lib/errors";
 import {
   MAX_TOPICS_PER_LOCALE,
@@ -40,8 +40,9 @@ export type LessonTopicsUpdate = z.infer<typeof lessonTopicsUpdateSchema>;
 export async function getLessonTopics(
   ownerId: string,
   lessonId: string,
-  db: PrismaClient = defaultPrisma,
+  db?: PrismaClient,
 ): Promise<LessonTopics> {
+  db = db ?? (await getPrisma());
   const lesson = await db.lesson.findFirst({
     where: { id: lessonId, class: { ownerId } },
     select: { topics: true },
@@ -54,8 +55,9 @@ export async function updateLessonTopics(
   ownerId: string,
   lessonId: string,
   input: unknown,
-  db: PrismaClient = defaultPrisma,
+  db?: PrismaClient,
 ): Promise<LessonTopics> {
+  db = db ?? (await getPrisma());
   const parsed = lessonTopicsUpdateSchema.parse(input);
   const lesson = await requireOwnedLesson(ownerId, lessonId, db);
 

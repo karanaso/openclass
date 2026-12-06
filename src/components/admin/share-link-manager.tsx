@@ -8,6 +8,7 @@ import { formatDate } from "@/lib/format";
 import type { Locale } from "@/lib/locale";
 import { shareLinkCopyState, shareUrl } from "@/lib/share-url";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
@@ -38,6 +39,8 @@ export function ShareLinkManager({
   const [pending, setPending] = useState(false);
   const [copied, setCopied] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [revokeTarget, setRevokeTarget] = useState<LinkInfo | null>(null);
+  const [revokeError, setRevokeError] = useState<string | null>(null);
 
   async function create() {
     setPending(true);
@@ -72,17 +75,25 @@ export function ShareLinkManager({
     }
   }
 
-  async function revoke(id: string) {
-    if (!window.confirm(t("revoke"))) return;
+  async function revoke() {
+    if (!revokeTarget) return;
+    const id = revokeTarget.id;
     setPending(true);
+    setRevokeError(null);
     try {
       const response = await fetch(`/api/admin/share-links/${id}`, { method: "DELETE" });
-      if (!response.ok) return;
+      if (!response.ok) {
+        setRevokeError(tc("error"));
+        return;
+      }
       const data = await response.json();
       setLinks((current) =>
         current.map((link) => (link.id === id ? { ...link, revokedAt: data.link.revokedAt } : link)),
       );
+      setRevokeTarget(null);
       router.refresh();
+    } catch {
+      setRevokeError(tc("error"));
     } finally {
       setPending(false);
     }
@@ -173,7 +184,15 @@ export function ShareLinkManager({
                   {link.revokedAt ? (
                     <span className="text-xs font-semibold text-red-700 dark:text-red-300">{t("revoked")}</span>
                   ) : (
-                    <Button variant="ghost" size="sm" onClick={() => revoke(link.id)} disabled={pending}>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setRevokeError(null);
+                        setRevokeTarget(link);
+                      }}
+                      disabled={pending}
+                    >
                       <Trash2 className="h-4 w-4 text-destructive" aria-hidden />
                       {t("revoke")}
                     </Button>
@@ -184,6 +203,23 @@ export function ShareLinkManager({
           })}
         </div>
       )}
+
+      <ConfirmDialog
+        open={revokeTarget !== null}
+        title={t("revokeShareLinkTitle")}
+        description={t("revokeShareLinkConfirm")}
+        confirmLabel={t("revokeShareLinkAction")}
+        cancelLabel={tc("cancel")}
+        pending={pending}
+        error={revokeError}
+        onConfirm={revoke}
+        onCancel={() => {
+          if (pending) return;
+          setRevokeTarget(null);
+          setRevokeError(null);
+        }}
+        testId="revoke-share-link-dialog"
+      />
     </div>
   );
 }

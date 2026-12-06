@@ -2,7 +2,7 @@ import { randomInt } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import { AppError } from "@/lib/errors";
 import { LESSON_ACCESS_CODE_MIN, LESSON_ACCESS_CODE_UPPER_BOUND } from "@/lib/lesson-code";
-import { prisma as defaultPrisma } from "@/server/db";
+import { getPrisma } from "@/server/db";
 
 export const ACCESS_CODE_MAX_ATTEMPTS = 10;
 
@@ -27,9 +27,10 @@ function exhausted(): AppError {
 }
 
 export async function assignAccessCode(
-  db: AccessCodeDb = defaultPrisma,
+  db?: AccessCodeDb,
   generate: GenerateAccessCode = newLessonAccessCode,
 ): Promise<string> {
+  db = db ?? (await getPrisma());
   for (let attempt = 0; attempt < ACCESS_CODE_MAX_ATTEMPTS; attempt += 1) {
     const candidate = generate();
     const existing = await db.lesson.findUnique({
@@ -44,9 +45,10 @@ export async function assignAccessCode(
 export async function regenerateAccessCode(
   ownerId: string,
   lessonId: string,
-  db: AccessCodeDb = defaultPrisma,
+  db?: AccessCodeDb,
   generate: GenerateAccessCode = newLessonAccessCode,
 ): Promise<string> {
+  db = db ?? (await getPrisma());
   const lesson = await db.lesson.findFirst({
     where: { id: lessonId, class: { ownerId } },
     select: { id: true, accessCode: true },

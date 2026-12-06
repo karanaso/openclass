@@ -4,7 +4,10 @@
   "private": true,
   "license": "MIT",
   "scripts": {
+    "postinstall": "node scripts/generate-clients.mjs",
+    "predev": "npm run db:generate",
     "dev": "next dev",
+    "prebuild": "npm run db:generate",
     "build": "next build",
     "start": "next start",
     "backup": "sh scripts/backup.sh",
@@ -19,8 +22,9 @@
     "worker": "node --env-file-if-exists=.env --import tsx src/worker/index.ts",
     "hash-password": "tsx src/scripts/hash-password.ts",
     "cleanup-video-artifacts": "tsx src/scripts/cleanup-video-artifacts.ts",
-    "db:generate": "prisma generate",
+    "db:generate": "node scripts/generate-clients.mjs",
     "db:migrate": "prisma migrate deploy",
+    "db:migrate:sqlite": "tsx src/scripts/migrate-sqlite-tenants.ts",
     "db:seed": "tsx prisma/seed.ts"
   },
   "dependencies": {

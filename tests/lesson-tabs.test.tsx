@@ -44,7 +44,9 @@ vi.mock("@/components/student/questionnaire", () => ({
 }));
 
 vi.mock("@/components/student/fixed-rubric", () => ({
-  FixedRubric: () => <div data-testid="fixed-rubric-mock" />,
+  FixedRubric: ({ attemptId }: { attemptId?: string | null }) => (
+    <div data-testid="fixed-rubric-mock" data-attempt-id={attemptId ?? ""} />
+  ),
 }));
 
 vi.mock("@/components/student/lesson-summary", () => ({
@@ -74,6 +76,7 @@ function data(
     resources,
     sourceDocument,
     existingResult: null,
+    rubricAttempt: null,
     draftAnswers: {},
     deckViewed: false,
     fallbackUsed: false,
@@ -265,14 +268,23 @@ describe("lesson tabs", () => {
       <LessonTabs
         token="token"
         studentName="Maria"
-        data={{ ...data(null), questionnaire: [question] }}
+        data={{
+          ...data(null),
+          questionnaire: [question],
+          rubricAttempt: {
+            attemptId: "attempt-1",
+            mode: "QUESTIONNAIRE",
+            gameKind: null,
+            completedAt: "2026-12-04T10:00:00.000Z",
+          },
+        }}
       />,
     );
 
     const tabs = screen.getAllByRole("tab");
     expect(tabs.map((tab) => tab.getAttribute("data-testid"))).toEqual(["tab-cards", "tab-quiz", "tab-rubric"]);
     expect(screen.getByTestId("tab-rubric")).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByTestId("fixed-rubric-mock")).toBeInTheDocument();
+    expect(screen.getByTestId("fixed-rubric-mock")).toHaveAttribute("data-attempt-id", "attempt-1");
   });
 
   it("hides the Rubric tab when there is no assessable activity", () => {

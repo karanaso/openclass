@@ -1,4 +1,4 @@
-import { prisma } from "@/server/db";
+import { getPrisma } from "@/server/db";
 import { withAdmin } from "@/server/http";
 
 export const runtime = "nodejs";
@@ -9,6 +9,7 @@ const terminal = new Set(["READY", "FAILED", "CANCELLED"]);
 export async function GET(request: Request, context: { params: Promise<{ lessonId: string }> }) {
   return withAdmin(request, async ({ session }) => {
     const { lessonId } = await context.params;
+    const db = await getPrisma();
     const encoder = new TextEncoder();
     let closed = false;
     let timer: ReturnType<typeof setInterval> | null = null;
@@ -19,7 +20,7 @@ export async function GET(request: Request, context: { params: Promise<{ lessonI
 
         const send = async () => {
           if (closed) return;
-          const lesson = await prisma.lesson.findFirst({
+          const lesson = await db.lesson.findFirst({
             where: { id: lessonId, class: { ownerId: session.userId } },
             select: { status: true, failureReason: true, readyAt: true },
           });

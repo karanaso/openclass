@@ -41,7 +41,7 @@ beforeAll(async () => {
   resetEnvCache();
   resetStorage();
 
-  prisma = (await import("@/server/db")).prisma;
+  prisma = (await import("@/server/db")).getPostgresClientForTests();
   accounts = await import("./helpers/accounts");
   owner = await accounts.createTestUser(prisma);
   cookie = await accounts.sessionCookieFor(owner);
@@ -164,14 +164,14 @@ describe("class service", () => {
   it("deletes a class, its lessons, and its files", async () => {
     const classroom = await services.createClass(owner.id, { name: "Delete me" });
     const lesson = await createLessonFor(classroom.id, "Delete lesson", "checksum-delete");
-    await getStorage().put(`lessons/${lesson.id}/original.pdf`, "pdf-bytes");
-    expect(await getStorage().exists(`lessons/${lesson.id}/original.pdf`)).toBe(true);
+    await (await getStorage()).put(`lessons/${lesson.id}/original.pdf`, "pdf-bytes");
+    expect(await (await getStorage()).exists(`lessons/${lesson.id}/original.pdf`)).toBe(true);
 
     const result = await services.deleteClass(owner.id, classroom.id);
     expect(result.deletedLessonIds).toContain(lesson.id);
     expect(await prisma.class.findUnique({ where: { id: classroom.id } })).toBeNull();
     expect(await prisma.lesson.findUnique({ where: { id: lesson.id } })).toBeNull();
-    expect(await getStorage().exists(`lessons/${lesson.id}/original.pdf`)).toBe(false);
+    expect(await (await getStorage()).exists(`lessons/${lesson.id}/original.pdf`)).toBe(false);
   });
 });
 

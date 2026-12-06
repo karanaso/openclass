@@ -1,5 +1,5 @@
 import type { PrismaClient } from "@prisma/client";
-import { prisma as defaultPrisma } from "@/server/db";
+import { getPrisma } from "@/server/db";
 import { requireOwnedClass } from "@/server/repositories/ownership";
 
 export type UsageSummary = {
@@ -12,8 +12,9 @@ export type UsageSummary = {
 export async function getLessonUsage(
   ownerId: string,
   lessonId: string,
-  db: PrismaClient = defaultPrisma,
+  db?: PrismaClient,
 ): Promise<UsageSummary> {
+  db = db ?? (await getPrisma());
   const jobs = await db.generationJob.findMany({
     where: { lessonId, lesson: { class: { ownerId } } },
     select: { inputTokens: true, outputTokens: true, estimatedCostUsd: true },
@@ -31,8 +32,9 @@ export async function getLessonUsage(
 export async function getClassUsage(
   ownerId: string,
   classId: string,
-  db: PrismaClient = defaultPrisma,
+  db?: PrismaClient,
 ) {
+  db = db ?? (await getPrisma());
   await requireOwnedClass(ownerId, classId, db);
   const lessons = await db.lesson.findMany({
     where: { classId },

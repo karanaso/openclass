@@ -5,7 +5,7 @@ import {
   selfAssessmentRatingsSchema,
   type SelfAssessmentRatings,
 } from "@/lib/self-assessment";
-import { prisma as defaultPrisma } from "@/server/db";
+import { getPrisma } from "@/server/db";
 
 export type StoredSelfAssessment = {
   ratings: SelfAssessmentRatings;
@@ -31,8 +31,9 @@ export async function getSelfAssessmentForStudent(
   lessonId: string,
   attemptId: string,
   normalizedStudentName: string,
-  db: PrismaClient = defaultPrisma,
+  db?: PrismaClient,
 ): Promise<StoredSelfAssessment | null> {
+  db = db ?? (await getPrisma());
   const attempt = await db.attempt.findFirst({
     where: { id: attemptId, lessonId, normalizedStudentName, completedAt: { not: null } },
     select: { id: true },
@@ -55,7 +56,7 @@ export async function submitSelfAssessment(input: {
   ratings: unknown;
   db?: PrismaClient;
 }): Promise<StoredSelfAssessment> {
-  const db = input.db ?? defaultPrisma;
+  const db = input.db ?? (await getPrisma());
   const parsed = selfAssessmentRatingsSchema.safeParse(input.ratings);
   if (!parsed.success) {
     throw new ValidationError("All ten ratings from 1 to 5 are required");

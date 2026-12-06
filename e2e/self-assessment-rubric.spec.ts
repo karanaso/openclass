@@ -101,6 +101,8 @@ test("students rate the fixed rubric and teachers see aggregate self-assessment 
     await page.getByTestId("tab-rubric").click();
     await expect(page.getByTestId("fixed-rubric")).toBeVisible();
     await expect(page.locator("[data-testid^='fixed-rubric-item-']")).toHaveCount(10);
+    await expect(page.getByTestId("fixed-rubric")).toContainText("Ολοκλήρωσε ένα κουίζ ή παιχνίδι");
+    await expect(page.getByTestId("self-assessment-form")).toHaveCount(0);
     await expect(page.getByTestId("fixed-rubric-section-learning")).toContainText("Αυτοαξιολόγηση μάθησης");
     await expect(page.getByTestId("fixed-rubric-section-experience")).toContainText("Εμπειρία δραστηριότητας");
 
@@ -121,7 +123,10 @@ test("students rate the fixed rubric and teachers see aggregate self-assessment 
     await page.getByTestId("game-option-b").click();
     await expect(page.getByTestId("game-ended")).toBeVisible({ timeout: 15_000 });
 
-    // The self-assessment is optional, then submitted once with all ten ratings.
+    // The self-assessment is optional; skip it on the result, then submit it from the Rubric tab.
+    await expect(page.getByTestId("self-assessment-form")).toBeVisible();
+    await page.getByTestId("self-assessment-skip").click();
+    await page.getByTestId("tab-rubric").click();
     await expect(page.getByTestId("self-assessment-form")).toBeVisible();
     for (const itemId of SELF_ASSESSMENT_ITEM_IDS) {
       await page.getByTestId(`self-assessment-rating-${itemId}-5`).click();

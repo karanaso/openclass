@@ -9,6 +9,7 @@ import {
 } from "@/components/admin/generated-content-editor";
 import { LessonActions } from "@/components/admin/lesson-actions";
 import { LessonAccessCode } from "@/components/admin/lesson-access-code";
+import { LessonDashboard } from "@/components/admin/lesson-dashboard";
 import { LessonStatus } from "@/components/admin/lesson-status";
 import { LessonTitleEditor } from "@/components/admin/lesson-title-editor";
 import { LessonTopicsEditor } from "@/components/admin/lesson-topics-editor";
@@ -23,6 +24,7 @@ import { requireTeacher } from "@/server/auth/guard";
 import { listLessonCards } from "@/server/services/cards";
 import { listLessonQuestions } from "@/server/services/questions";
 import { listLessonResources } from "@/server/services/resources";
+import { getLessonDashboardSummary } from "@/server/services/results";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -47,10 +49,11 @@ export default async function LessonDetailPage({
     notFound();
   }
 
-  const [cards, questions, resources] = await Promise.all([
+  const [cards, questions, resources, dashboard] = await Promise.all([
     listLessonCards(session.userId, lesson.id),
     listLessonQuestions(session.userId, lesson.id),
     listLessonResources(session.userId, lesson.id),
+    getLessonDashboardSummary(session.userId, lesson.id),
   ]);
 
   const tokens = lesson.jobs.reduce((sum, job) => sum + job.inputTokens + job.outputTokens, 0);
@@ -87,13 +90,15 @@ export default async function LessonDetailPage({
               initialStatus={lesson.status}
               initialFailureReason={lesson.failureReason}
             />
-            <LessonActions lessonId={lesson.id} status={lesson.status} />
+            <LessonActions lessonId={lesson.id} lessonTitle={lesson.title} status={lesson.status} />
           </div>
         </div>
       </div>
       {(lesson.status === "QUEUED" || lesson.status === "EXTRACTING" || lesson.status === "GENERATING") ? (
         <Alert variant="info">{t("processingHint")}</Alert>
       ) : null}
+
+      <LessonDashboard lessonId={lesson.id} summary={dashboard} />
 
       <div className="grid gap-5 md:grid-cols-2">
         <Card>

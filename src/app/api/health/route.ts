@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { getEnv } from "@/lib/env";
-import { prisma } from "@/server/db";
+import { getPrismaForHost } from "@/server/db";
 import { getRedis } from "@/server/redis";
-import { getStorage } from "@/server/storage";
+import { getStorageForTenant } from "@/server/storage";
+import { resolveTenantFromHost, tenantBaseDomain } from "@/server/tenancy";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,7 +24,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   });
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   const checks = {
     env: false,
     database: false,
@@ -31,15 +32,39 @@ export async function GET() {
     storage: false,
   };
 
+  let env;
   try {
-    getEnv();
+    env = getEnv();
     checks.env = true;
   } catch {
     checks.env = false;
+    return NextResponse.json(
+      { status: "degraded", checks, backend: "unknown", timestamp: new Date().toISOString() },
+      { status: 503 },
+    );
+  }
+
+  const forwarded = request.headers.get("x-forwarded-host");
+  const host = forwarded?.split(",")[0].trim() || request.headers.get("host") || "";
+  const tenant = resolveTenantFromHost(host, {
+    provider: env.DB_PROVIDER,
+    baseDomain: tenantBaseDomain(env),
+  });
+  if (tenant === null) {
+    return NextResponse.json(
+      {
+        status: "error",
+        error: "invalid_tenant_host",
+        backend: env.DB_PROVIDER,
+        timestamp: new Date().toISOString(),
+      },
+      { status: 400 },
+    );
   }
 
   try {
-    await withTimeout(prisma.$queryRaw`SELECT 1`, 3000);
+    const db = await getPrismaForHost(host);
+    await withTimeout(db.$queryRaw`SELECT 1`, 3000);
     checks.database = true;
   } catch {
     checks.database = false;
@@ -52,7 +77,7 @@ export async function GET() {
   }
 
   try {
-    const storage = getStorage();
+    const storage = getStorageForTenant(tenant);
     const key = `.health/${Date.now()}-${Math.random().toString(36).slice(2)}`;
     await withTimeout(storage.put(key, "ok"), 2000);
     await withTimeout(storage.delete(key), 2000);
@@ -63,7 +88,13 @@ export async function GET() {
 
   const ok = Object.values(checks).every(Boolean);
   return NextResponse.json(
-    { status: ok ? "ok" : "degraded", checks, timestamp: new Date().toISOString() },
+    {
+      status: ok ? "ok" : "degraded",
+      checks,
+      backend: env.DB_PROVIDER,
+      tenant,
+      timestamp: new Date().toISOString(),
+    },
     { status: ok ? 200 : 503 },
   );
 }

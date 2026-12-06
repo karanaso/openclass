@@ -1,10 +1,14 @@
+import { accessSync, constants, mkdirSync } from "node:fs";
 import { z } from "zod";
 
 const envSchema = z
   .object({
     NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
     APP_BASE_URL: z.string().url().default("http://localhost:3000"),
-    DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
+    DB_PROVIDER: z.enum(["postgresql", "sqlite"]).default("postgresql"),
+    DATABASE_URL: z.string().min(1).optional(),
+    SQLITE_DATA_DIR: z.string().min(1).default("./data/sqlite"),
+    TENANT_BASE_DOMAIN: z.string().trim().min(1).toLowerCase().optional(),
     REDIS_URL: z.string().min(1).default("redis://localhost:6379"),
     AUTH_SECRET: z.string().min(32, "AUTH_SECRET must be at least 32 characters"),
     OPENAI_API_KEY: z.string().min(1).optional(),
@@ -29,6 +33,13 @@ const envSchema = z
     GAME_MAX: z.coerce.number().int().positive().default(15),
   })
   .superRefine((value, ctx) => {
+    if (value.DB_PROVIDER === "postgresql" && !value.DATABASE_URL) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["DATABASE_URL"],
+        message: "DATABASE_URL is required when DB_PROVIDER=postgresql",
+      });
+    }
     if (value.AI_PROVIDER === "openai" && !value.OPENAI_API_KEY) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -68,4 +79,14 @@ export function getEnv(): Env {
 
 export function resetEnvCache(): void {
   cached = null;
+}
+
+export function validateSqliteDataDir(env: Env = getEnv()): void {
+  if (env.DB_PROVIDER !== "sqlite") return;
+  try {
+    mkdirSync(env.SQLITE_DATA_DIR, { recursive: true });
+    accessSync(env.SQLITE_DATA_DIR, constants.W_OK);
+  } catch {
+    throw new Error(`SQLITE_DATA_DIR is not writable: ${env.SQLITE_DATA_DIR}`);
+  }
 }

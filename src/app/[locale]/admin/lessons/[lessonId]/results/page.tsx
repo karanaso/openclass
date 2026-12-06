@@ -219,7 +219,7 @@ export default async function LessonResultsPage({
                       <td className="py-2 pr-3">{formatDuration(attempt.durationMs, locale as Locale)}</td>
                       <td className="py-2 pr-3">{formatDate(attempt.completedAt, locale as Locale)}</td>
                       <td className="py-2 text-right">
-                        <DeleteAttemptButton attemptId={attempt.id} />
+                        <DeleteAttemptButton attemptId={attempt.id} studentName={attempt.studentName} />
                       </td>
                     </tr>
                   ))}

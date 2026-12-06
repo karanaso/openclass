@@ -1,7 +1,9 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import type { LocalStorage } from "@/server/storage";
+import { getEnv } from "@/lib/env";
+import { getPrismaForTenant, resetPrismaClients } from "@/server/db";
+import { getStorageForTenant, type LocalStorage } from "@/server/storage";
 
 export const RETIRED_MEDIA_SEGMENTS = ["video", "audio", "visual", "pages"] as const;
 
@@ -24,6 +26,18 @@ export async function listStoredLessonIds(storageRoot: string): Promise<string[]
   try {
     const entries = await fs.readdir(path.join(storageRoot, "lessons"), { withFileTypes: true });
     return entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+  } catch {
+    return [];
+  }
+}
+
+export async function listSqliteTenantIds(dataDir: string): Promise<string[]> {
+  try {
+    const entries = await fs.readdir(dataDir, { withFileTypes: true });
+    return entries
+      .filter((entry) => entry.isFile() && entry.name.endsWith(".db"))
+      .map((entry) => entry.name.slice(0, -".db".length))
+      .sort();
   } catch {
     return [];
   }
@@ -68,36 +82,47 @@ export async function cleanupLessonMedia(input: {
 
 export async function main(argv: string[] = process.argv.slice(2)): Promise<void> {
   const apply = argv.includes("--apply");
-  const [{ getStorage }, { prisma }] = await Promise.all([
-    import("@/server/storage"),
-    import("@/server/db"),
-  ]);
+  const tenantIndex = argv.indexOf("--tenant");
+  const requestedTenant = tenantIndex >= 0 ? argv[tenantIndex + 1] : undefined;
+
+  const env = getEnv();
+  const tenants =
+    env.DB_PROVIDER === "sqlite"
+      ? requestedTenant
+        ? [requestedTenant]
+        : await listSqliteTenantIds(env.SQLITE_DATA_DIR)
+      : ["main"];
 
   try {
-    const lessons = await prisma.lesson.findMany({ select: { id: true }, orderBy: { createdAt: "asc" } });
-    const storage = getStorage();
-    const storedIds = await listStoredLessonIds(storage.getRoot());
-    const lessonIds = [...new Set([...lessons.map((lesson) => lesson.id), ...storedIds])];
-    console.log(
-      `${apply ? "Deleting" : "Dry run: would delete"} retired media for ${lessonIds.length} lesson(s) ` +
-        `(${lessons.length} in the database, ${storedIds.length} stored directories).`,
-    );
-    const summary = await cleanupLessonMedia({
-      lessonIds,
-      storage,
-      apply,
-      log: (message) => console.log(message),
-    });
-    console.log(
-      `${apply ? "Deleted" : "Matched"} ${apply ? summary.deleted : summary.present} retired prefix(es) across ${summary.scanned} lesson(s).`,
-    );
-    if (!apply) console.log("Re-run with --apply to delete the listed prefixes.");
-    if (summary.failures.length > 0) {
-      console.error(`${summary.failures.length} prefix(es) could not be removed.`);
-      process.exitCode = 1;
+    for (const tenantId of tenants) {
+      const db = await getPrismaForTenant(tenantId);
+      const lessons = await db.lesson.findMany({ select: { id: true }, orderBy: { createdAt: "asc" } });
+      const storage = getStorageForTenant(tenantId);
+      const storedIds = await listStoredLessonIds(storage.getRoot());
+      const lessonIds = [...new Set([...lessons.map((lesson) => lesson.id), ...storedIds])];
+      console.log(
+        `[${tenantId}] ${apply ? "Deleting" : "Dry run: would delete"} retired media for ${lessonIds.length} lesson(s) ` +
+          `(${lessons.length} in the database, ${storedIds.length} stored directories).`,
+      );
+      const summary = await cleanupLessonMedia({
+        lessonIds,
+        storage,
+        apply,
+        log: (message) => console.log(`[${tenantId}] ${message}`),
+      });
+      console.log(
+        `[${tenantId}] ${apply ? "Deleted" : "Matched"} ${
+          apply ? summary.deleted : summary.present
+        } retired prefix(es) across ${summary.scanned} lesson(s).`,
+      );
+      if (summary.failures.length > 0) {
+        console.error(`[${tenantId}] ${summary.failures.length} prefix(es) could not be removed.`);
+        process.exitCode = 1;
+      }
     }
+    if (!apply) console.log("Re-run with --apply to delete the listed prefixes.");
   } finally {
-    await prisma.$disconnect();
+    await resetPrismaClients();
   }
 }
 
