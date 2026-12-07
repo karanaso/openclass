@@ -44,6 +44,8 @@ The worker starts only after the web health check passes, which guarantees migra
 
 ## Start with SQLite and host-based tenants
 
+See `docs/sqlite.md` for a focused quick-start, troubleshooting, and the full variable list.
+
 SQLite is an opt-in backend. It is supported for local development and small self-hosted deployments, and each request host gets its own database:
 
 | Host | Tenant | Database |

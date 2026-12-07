@@ -109,6 +109,7 @@ npx playwright test --config playwright.compose.config.ts  # against Compose
 - `docs/i18n.md` — Greek/English workflow
 - `docs/generation.md` — prompts, models, validation, cost
 - `docs/deployment.md` — Docker, sizing, secrets
+- `docs/sqlite.md` — SQLite mode, subdomain tenants, migrations, backups
 - `docs/operations.md` — backup, restore, incident checklist
 
 ## License
