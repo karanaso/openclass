@@ -20,6 +20,7 @@ export async function POST(request: Request, context: { params: Promise<{ token:
 
     const state = await startGame({
       lessonId,
+      studentAccountId: session.studentAccountId,
       studentName: session.name,
       normalizedStudentName: session.normalizedName,
       studentSchool: session.school,

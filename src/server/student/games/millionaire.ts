@@ -19,6 +19,7 @@ export type Lifelines = { fiftyFifty: boolean; askAudience: boolean };
 
 export async function startMillionaire(input: {
   lessonId: string;
+  studentAccountId?: string;
   studentName: string;
   normalizedStudentName: string;
   studentSchool: string;
@@ -50,6 +51,7 @@ export async function startMillionaire(input: {
   const attempt = await input.db.attempt.create({
     data: {
       lessonId: input.lessonId,
+      studentAccountId: input.studentAccountId ?? null,
       studentName: input.studentName,
       normalizedStudentName: input.normalizedStudentName,
       studentSchool: input.studentSchool,

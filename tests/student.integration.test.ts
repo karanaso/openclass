@@ -28,6 +28,9 @@ let gameStartRoute: typeof import("@/app/api/s/[token]/lessons/[lessonId]/game/s
 let queueModule: typeof import("@/server/queue");
 let attemptsRepository: typeof import("@/server/repositories/attempts");
 let classSummary: typeof import("@/server/student/class-summary");
+let accountService: typeof import("@/server/student/accounts");
+let accountCreateRoute: typeof import("@/app/api/s/[token]/account/create/route");
+let accountLoginRoute: typeof import("@/app/api/s/[token]/account/login/route");
 
 beforeAll(async () => {
   infra = await startTestInfra();
@@ -59,6 +62,9 @@ beforeAll(async () => {
   gameStartRoute = await import("@/app/api/s/[token]/lessons/[lessonId]/game/start/route");
   attemptsRepository = await import("@/server/repositories/attempts");
   classSummary = await import("@/server/student/class-summary");
+  accountService = await import("@/server/student/accounts");
+  accountCreateRoute = await import("@/app/api/s/[token]/account/create/route");
+  accountLoginRoute = await import("@/app/api/s/[token]/account/login/route");
 }, 120_000);
 
 afterAll(async () => {
@@ -437,6 +443,35 @@ describe("student session", () => {
     expect(parsed?.name).toBe("Maria");
     expect(parsed?.school).toBe("1ο Γυμνάσιο");
     expect(await session.verifyStudentSessionToken(`${token}x`)).toBeNull();
+  });
+
+  it("round-trips optional account claims and keeps legacy tokens valid", async () => {
+    const accountToken = await session.createStudentSessionToken({
+      name: "Maria",
+      normalizedName: "maria",
+      school: "1ο Γυμνάσιο",
+      tokenHash: share.hashShareToken("abc"),
+      studentAccountId: "acct_1",
+      studentId: "12345678",
+    });
+    const parsed = await session.verifyStudentSessionToken(accountToken);
+    expect(parsed).toMatchObject({
+      name: "Maria",
+      school: "1ο Γυμνάσιο",
+      studentAccountId: "acct_1",
+      studentId: "12345678",
+    });
+
+    const legacyToken = await session.createStudentSessionToken({
+      name: "Nikos",
+      normalizedName: "nikos",
+      school: "2ο Γυμνάσιο",
+      tokenHash: share.hashShareToken("abc"),
+    });
+    const legacy = await session.verifyStudentSessionToken(legacyToken);
+    expect(legacy).toMatchObject({ name: "Nikos", school: "2ο Γυμνάσιο" });
+    expect(legacy?.studentAccountId).toBeUndefined();
+    expect(legacy?.studentId).toBeUndefined();
   });
 
   it("rejects a session token without a school", async () => {
@@ -1566,5 +1601,218 @@ describe("student content", () => {
     expect(data?.questionnaire[0].prompt).toContain("Ερώτηση");
     expect(JSON.stringify(data?.questionnaire)).not.toContain("correctOptionId");
     expect(JSON.stringify(data?.questionnaire)).not.toContain("explanation");
+  });
+});
+
+class AccountRateLimitStore {
+  values = new Map<string, number>();
+  expirations = new Map<string, number>();
+
+  async get(key: string) {
+    return this.expirations.has(key) && this.expirations.get(key)! < Date.now()
+      ? null
+      : String(this.values.get(key) ?? 0);
+  }
+  async incr(key: string) {
+    const value = (this.values.get(key) ?? 0) + 1;
+    this.values.set(key, value);
+    return value;
+  }
+  async expire(key: string, seconds: number) {
+    this.expirations.set(key, Date.now() + seconds * 1000);
+    return 1;
+  }
+  async ttl(key: string) {
+    const exp = this.expirations.get(key);
+    if (!exp) return -1;
+    const remaining = Math.round((exp - Date.now()) / 1000);
+    return remaining > 0 ? remaining : -1;
+  }
+  async del(key: string) {
+    this.values.delete(key);
+    this.expirations.delete(key);
+    return 1;
+  }
+}
+
+function cookieFrom(response: Response): string {
+  const cookies = (
+    response as unknown as {
+      cookies: { get(name: string): { value: string } | undefined };
+    }
+  ).cookies;
+  return `${session.STUDENT_COOKIE}=${cookies.get(session.STUDENT_COOKIE)!.value}`;
+}
+
+describe("student accounts", () => {
+  it("creates an account with numeric codes and stores only a PIN hash", async () => {
+    const created = await accountService.createStudentAccount({
+      name: "  Μαρία   Παπαδοπούλου ",
+      school: "  1ο   Γυμνάσιο ",
+    });
+
+    expect(created.pin).toMatch(/^\d{6}$/);
+    expect(created.account.studentId).toMatch(/^\d{8}$/);
+    expect(created.account.name).toBe("Μαρία Παπαδοπούλου");
+    expect(created.account.school).toBe("1ο Γυμνάσιο");
+    expect(created.account.normalizedName).toBe("μαρία παπαδοπούλου");
+    expect(created.account.pinHash).not.toContain(created.pin);
+    expect(created.account.pinHash).not.toBe(created.pin);
+  });
+
+  it("rejects invalid names and schools", async () => {
+    await expect(
+      accountService.createStudentAccount({ name: "   ", school: "School" }),
+    ).rejects.toMatchObject({ code: "invalid_name" });
+    await expect(
+      accountService.createStudentAccount({ name: "Maria", school: "a".repeat(121) }),
+    ).rejects.toMatchObject({ code: "invalid_school" });
+  });
+
+  it("retries a Student ID collision", async () => {
+    const existing = await accountService.createStudentAccount({ name: "Maria", school: "School" });
+    const ids = [existing.account.studentId, "87654321"];
+    const created = await accountService.createStudentAccount(
+      { name: "Nikos", school: "School" },
+      prisma,
+      { generateId: () => ids.shift()!, maxIdAttempts: 3 },
+    );
+    expect(created.account.studentId).toBe("87654321");
+  });
+
+  it("logs in with the issued codes and updates lastLoginAt", async () => {
+    const created = await accountService.createStudentAccount({ name: "Maria", school: "School" });
+    const store = new AccountRateLimitStore();
+
+    const loggedIn = await accountService.loginStudentAccount(
+      { studentId: created.account.studentId, pin: created.pin, ip: "203.0.113.10" },
+      prisma,
+      { store },
+    );
+
+    expect(loggedIn.id).toBe(created.account.id);
+    expect(loggedIn.lastLoginAt).toBeTruthy();
+  });
+
+  it("rejects a wrong PIN or unknown ID with a generic error and records a failure", async () => {
+    const created = await accountService.createStudentAccount({ name: "Maria", school: "School" });
+    const store = new AccountRateLimitStore();
+
+    await expect(
+      accountService.loginStudentAccount(
+        { studentId: created.account.studentId, pin: "000000", ip: "203.0.113.11" },
+        prisma,
+        { store },
+      ),
+    ).rejects.toMatchObject({ code: "invalid_credentials", message: "Invalid Student ID or PIN" });
+
+    await expect(
+      accountService.loginStudentAccount(
+        { studentId: "12345678", pin: "000000", ip: "203.0.113.11" },
+        prisma,
+        { store },
+      ),
+    ).rejects.toMatchObject({ code: "invalid_credentials" });
+
+    expect(await store.get("student:fail:ip:203.0.113.11")).toBe("2");
+  });
+
+  it("creates and logs in through the account routes and never returns the PIN on login", async () => {
+    const { lesson } = await createLessonFixture();
+    const link = await share.createShareLink(owner.id, { lessonId: lesson.id });
+
+    const createResponse = await accountCreateRoute.POST(
+      new Request(`http://localhost:3000/api/s/${link.token}/account/create`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: "Maria", school: "1ο Γυμνάσιο" }),
+      }),
+      { params: Promise.resolve({ token: link.token }) },
+    );
+    expect(createResponse.status).toBe(200);
+    const created = (await createResponse.json()) as {
+      ok: boolean;
+      studentId: string;
+      pin: string;
+      name: string;
+      school: string;
+    };
+    expect(created).toMatchObject({ ok: true, name: "Maria", school: "1ο Γυμνάσιο" });
+    expect(created.studentId).toMatch(/^\d{8}$/);
+    expect(created.pin).toMatch(/^\d{6}$/);
+
+    const sessionFromCreate = await session.verifyStudentSessionToken(cookieFrom(createResponse).split("=")[1]);
+    expect(sessionFromCreate).toMatchObject({
+      studentAccountId: expect.any(String),
+      studentId: created.studentId,
+    });
+
+    const loginResponse = await accountLoginRoute.POST(
+      new Request(`http://localhost:3000/api/s/${link.token}/account/login`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ studentId: created.studentId, pin: created.pin }),
+      }),
+      { params: Promise.resolve({ token: link.token }) },
+    );
+    expect(loginResponse.status).toBe(200);
+    const loggedIn = (await loginResponse.json()) as Record<string, unknown>;
+    expect(loggedIn).toMatchObject({ ok: true, studentId: created.studentId, name: "Maria" });
+    expect(loggedIn).not.toHaveProperty("pin");
+
+    const invalid = await accountLoginRoute.POST(
+      new Request(`http://localhost:3000/api/s/${link.token}/account/login`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ studentId: created.studentId, pin: "000000" }),
+      }),
+      { params: Promise.resolve({ token: link.token }) },
+    );
+    expect(invalid.status).toBe(401);
+    expect(((await invalid.json()) as { error: { code: string } }).error.code).toBe("invalid_credentials");
+  });
+
+  it("links account attempts and leaves guest attempts unlinked", async () => {
+    const { lesson } = await createLessonFixture();
+    const created = await accountService.createStudentAccount({ name: "Maria", school: "School" });
+    const questions = await prisma.question.findMany({
+      where: { lessonId: lesson.id, mode: "QUESTIONNAIRE" },
+      orderBy: { position: "asc" },
+    });
+
+    await questionnaire.submitQuestionnaire({
+      lessonId: lesson.id,
+      studentAccountId: created.account.id,
+      studentName: created.account.name,
+      normalizedStudentName: created.account.normalizedName,
+      studentSchool: created.account.school,
+      locale: "en",
+      answers: [{ questionId: questions[0].id, optionId: "a" }],
+      durationMs: 1000,
+      idempotencyKey: `account-${Date.now()}`,
+      passThreshold: 60,
+    });
+    await questionnaire.submitQuestionnaire({
+      lessonId: lesson.id,
+      studentName: "Guest",
+      normalizedStudentName: "guest",
+      studentSchool: "School",
+      locale: "en",
+      answers: [{ questionId: questions[0].id, optionId: "a" }],
+      durationMs: 1000,
+      idempotencyKey: `guest-${Date.now()}`,
+      passThreshold: 60,
+    });
+
+    const accountAttempt = await prisma.attempt.findFirstOrThrow({
+      where: { lessonId: lesson.id, normalizedStudentName: created.account.normalizedName },
+      orderBy: { createdAt: "desc" },
+    });
+    const guestAttempt = await prisma.attempt.findFirstOrThrow({
+      where: { lessonId: lesson.id, normalizedStudentName: "guest" },
+      orderBy: { createdAt: "desc" },
+    });
+    expect(accountAttempt.studentAccountId).toBe(created.account.id);
+    expect(guestAttempt.studentAccountId).toBeNull();
   });
 });

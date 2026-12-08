@@ -9,6 +9,7 @@ export type SubmittedAnswer = { questionId: string; optionId: string };
 
 export async function submitQuestionnaire(input: {
   lessonId: string;
+  studentAccountId?: string;
   studentName: string;
   normalizedStudentName: string;
   studentSchool: string;
@@ -51,6 +52,7 @@ export async function submitQuestionnaire(input: {
   const attempt = await createAttempt(
     {
       lessonId: input.lessonId,
+      studentAccountId: input.studentAccountId,
       studentName: input.studentName,
       normalizedStudentName: input.normalizedStudentName,
       studentSchool: input.studentSchool,

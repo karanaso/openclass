@@ -11,15 +11,20 @@ import { requireTeacher } from "@/server/auth/guard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 
 export const dynamic = "force-dynamic";
 
 export default async function LessonResultsPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ locale: string; lessonId: string }>;
+  searchParams: Promise<{ studentId?: string }>;
 }) {
   const { locale, lessonId } = await params;
+  const { studentId } = await searchParams;
+  const filterStudentId = typeof studentId === "string" ? studentId.trim() : "";
   setRequestLocale(locale);
   const t = await getTranslations("results");
   const admin = await getTranslations("admin");
@@ -27,7 +32,7 @@ export default async function LessonResultsPage({
 
   let results;
   try {
-    results = await getLessonResults(session.userId, lessonId);
+    results = await getLessonResults(session.userId, lessonId, undefined, { studentId: filterStudentId });
   } catch {
     notFound();
   }
@@ -70,6 +75,36 @@ export default async function LessonResultsPage({
           </Button>
         </a>
       </div>
+
+      <form method="get" className="flex flex-wrap items-end gap-2" data-testid="lesson-results-filter">
+        <div className="space-y-1">
+          <label htmlFor="student-id-filter" className="text-xs font-medium text-muted-foreground">
+            {t("filterByStudentId")}
+          </label>
+          <Input
+            id="student-id-filter"
+            name="studentId"
+            defaultValue={filterStudentId}
+            placeholder={t("studentIdPlaceholder")}
+            inputMode="numeric"
+            maxLength={8}
+            className="w-48"
+            data-testid="results-filter-student-id"
+          />
+        </div>
+        <Button type="submit" variant="outline" data-testid="results-filter-submit">
+          {t("filter")}
+        </Button>
+        {filterStudentId ? (
+          <Link
+            href={`/admin/lessons/${lessonId}/results`}
+            className="pb-2 text-sm text-muted-foreground hover:text-foreground"
+            data-testid="results-filter-clear"
+          >
+            {t("clearFilter")}
+          </Link>
+        ) : null}
+      </form>
 
       {hasAttempts ? (
         <>
@@ -145,6 +180,7 @@ export default async function LessonResultsPage({
                     <thead className="border-b text-xs uppercase text-muted-foreground">
                       <tr>
                         <th className="py-2 pr-3">{t("student")}</th>
+                        <th className="py-2 pr-3">{t("studentId")}</th>
                         <th className="py-2 pr-3">{t("attempts")}</th>
                         <th className="py-2 pr-3">{t("bestScore")}</th>
                         <th className="py-2 pr-3">{t("average")}</th>
@@ -153,8 +189,9 @@ export default async function LessonResultsPage({
                     </thead>
                     <tbody>
                       {results.students.map((student) => (
-                        <tr key={student.normalizedName} className="border-b last:border-0">
+                        <tr key={student.studentId ?? student.normalizedName} className="border-b last:border-0">
                           <td className="py-2 pr-3 font-medium">{student.name}</td>
+                          <td className="py-2 pr-3 font-mono text-xs">{student.studentId ?? "—"}</td>
                           <td className="py-2 pr-3">{student.attempts}</td>
                           <td className="py-2 pr-3">{student.best}%</td>
                           <td className="py-2 pr-3">{student.average}%</td>
@@ -178,13 +215,16 @@ export default async function LessonResultsPage({
         </CardHeader>
         <CardContent>
           {results.attempts.length === 0 ? (
-            <p className="py-6 text-center text-sm text-muted-foreground">{t("empty")}</p>
+            <p className="py-6 text-center text-sm text-muted-foreground">
+              {filterStudentId ? t("filterNoMatch") : t("empty")}
+            </p>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead className="border-b text-xs uppercase text-muted-foreground">
                   <tr>
                     <th className="py-2 pr-3">{t("student")}</th>
+                    <th className="py-2 pr-3">{t("studentId")}</th>
                     <th className="py-2 pr-3">{t("school")}</th>
                     <th className="py-2 pr-3">{t("mode")}</th>
                     <th className="py-2 pr-3">{t("score")}</th>
@@ -199,6 +239,7 @@ export default async function LessonResultsPage({
                   {results.attempts.map((attempt) => (
                     <tr key={attempt.id} className="border-b last:border-0">
                       <td className="py-2 pr-3 font-medium">{attempt.studentName}</td>
+                      <td className="py-2 pr-3 font-mono text-xs">{attempt.studentId ?? "—"}</td>
                       <td className="py-2 pr-3">{attempt.studentSchool}</td>
                       <td className="py-2 pr-3">
                         {attempt.mode === "QUESTIONNAIRE" ? t("modeQuestionnaire") : gameKindLabel(attempt.gameKind)}

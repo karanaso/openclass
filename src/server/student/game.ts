@@ -19,6 +19,7 @@ export type GameStartKind = GameKind;
 
 type StartGameBase = {
   lessonId: string;
+  studentAccountId?: string;
   studentName: string;
   normalizedStudentName: string;
   studentSchool: string;

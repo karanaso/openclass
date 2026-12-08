@@ -56,6 +56,7 @@ async function loadCards(db: PrismaClient, lessonId: string, ids: string[]): Pro
 
 export async function startMemory(input: {
   lessonId: string;
+  studentAccountId?: string;
   studentName: string;
   normalizedStudentName: string;
   studentSchool: string;
@@ -94,6 +95,7 @@ export async function startMemory(input: {
   const attempt = await input.db.attempt.create({
     data: {
       lessonId: input.lessonId,
+      studentAccountId: input.studentAccountId ?? null,
       studentName: input.studentName,
       normalizedStudentName: input.normalizedStudentName,
       studentSchool: input.studentSchool,

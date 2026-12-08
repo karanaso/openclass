@@ -331,3 +331,28 @@ describe("lesson tabs", () => {
     expect(screen.queryByTestId("game-mock")).not.toBeInTheDocument();
   });
 });
+
+describe("lesson identity header", () => {
+  it("shows the Student ID and sign-out label for an account student", () => {
+    render(
+      <LessonTabs
+        token="token"
+        studentName="Maria"
+        studentSchool="School"
+        studentId="12345678"
+        data={data(null)}
+      />,
+    );
+
+    expect(screen.getByTestId("student-header-id")).toBeInTheDocument();
+    expect(screen.getByTestId("student-header-id")).toHaveTextContent("studentIdShort");
+    expect(screen.getByTestId("change-name")).toHaveTextContent("signOutAccount");
+  });
+
+  it("omits the Student ID and keeps the change-name label for a guest", () => {
+    render(<LessonTabs token="token" studentName="Maria" studentSchool="School" data={data(null)} />);
+
+    expect(screen.queryByTestId("student-header-id")).not.toBeInTheDocument();
+    expect(screen.getByTestId("change-name")).toHaveTextContent("changeName");
+  });
+});

@@ -10,6 +10,9 @@ import {
   assertCodeLookupAllowed,
   clearCodeFailures,
   recordCodeFailure,
+  assertStudentLoginAllowed,
+  clearStudentLoginFailures,
+  recordStudentLoginFailure,
   type RateLimitStore,
 } from "@/server/auth/rate-limit";
 import { createSessionToken, verifySessionToken } from "@/server/auth/session";
@@ -139,8 +142,39 @@ describe("login throttling", () => {
   });
 });
 
-describe("access code throttling", () => {
-  it("allows four failures and locks after the fifth", async () => {
+describe("student login throttling", () => {
+  it("locks out by address and ID and clears on success", async () => {
+    const store = new FakeStore();
+    await recordStudentLoginFailure("1.2.3.4", "12345678", store);
+    await recordStudentLoginFailure("1.2.3.4", "12345678", store);
+    await assertStudentLoginAllowed("1.2.3.4", "12345678", store);
+    await recordStudentLoginFailure("1.2.3.4", "12345678", store);
+    await expect(assertStudentLoginAllowed("1.2.3.4", "12345678", store)).rejects.toThrow(/Too many/);
+    await clearStudentLoginFailures("1.2.3.4", "12345678", store);
+    await expect(assertStudentLoginAllowed("1.2.3.4", "12345678", store)).resolves.toBeUndefined();
+  });
+
+  it("locks one Student ID independently of other IDs", async () => {
+    const store = new FakeStore();
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await recordStudentLoginFailure("9.9.9.9", "12345678", store);
+    }
+    await expect(assertStudentLoginAllowed("9.9.9.9", "12345678", store)).rejects.toThrow(/Too many/);
+    await expect(assertStudentLoginAllowed("9.9.9.10", "12345678", store)).rejects.toThrow(/Too many/);
+    await expect(assertStudentLoginAllowed("9.9.9.10", "87654321", store)).resolves.toBeUndefined();
+  });
+
+  it("does not share lockouts with teacher logins", async () => {
+    const store = new FakeStore();
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await recordLoginFailure("9.9.9.11", "maria", store);
+    }
+    await expect(assertLoginAllowed("9.9.9.11", "maria", store)).rejects.toThrow(/Too many/);
+    await expect(assertStudentLoginAllowed("9.9.9.11", "maria", store)).resolves.toBeUndefined();
+  });
+});
+
+describe("access code throttling", () => {  it("allows four failures and locks after the fifth", async () => {
     const store = new FakeStore();
     for (let attempt = 0; attempt < 4; attempt += 1) {
       await recordCodeFailure("5.6.7.8", store);

@@ -569,3 +569,62 @@ test("copies an existing lesson share link after a reload", async ({ page }) => 
   await expect(page.getByTestId("student-school")).toBeVisible();
   await expect(page.getByTestId("student-name")).toBeVisible();
 });
+
+test("students can create an account, keep the codes, and log in again", async ({ page }) => {
+  test.setTimeout(300_000);
+  const suffix = Date.now().toString(36);
+  const dir = await mkdtemp(path.join(os.tmpdir(), "lessonlab-account-e2e-"));
+  const pdfPath = path.join(dir, `${suffix}-account.pdf`);
+  await makePdf(pdfPath, `Account lesson ${suffix}`);
+
+  await loginAsTeacher(page);
+  await expect(page.getByRole("link", { name: "Μαθητές" })).toBeVisible();
+  await page.getByRole("link", { name: "Μαθητές" }).click();
+  await expect(page).toHaveURL(/\/el\/admin\/students/);
+  await expect(page.getByTestId("student-search-input")).toBeVisible();
+  await page.goto("/el/admin");
+
+  const className = `Account class ${suffix}`;
+  await page.getByTestId("new-class-name").fill(className);
+  await page.getByTestId("create-class").click();
+  await page.locator(`[data-class-name="${className}"]`).getByRole("link", { name: "Άνοιγμα τάξης" }).click();
+  await expect(page).toHaveURL(/\/el\/admin\/classes\//);
+
+  await page.getByTestId("lesson-file-input").setInputFiles([pdfPath]);
+  await expect(page.getByTestId("lesson-status")).toHaveAttribute("data-status", "READY", { timeout: 45_000 });
+  await page.getByRole("link", { name: "Άνοιγμα μαθήματος" }).first().click();
+  await expect(page).toHaveURL(/\/el\/admin\/lessons\//);
+  await page.getByTestId("create-share-link").click();
+  const shareUrl = await page.getByTestId("share-url").inputValue();
+  expect(shareUrl).toContain("/el/s/");
+
+  await page.goto(shareUrl);
+  await page.getByTestId("student-school").fill("1ο Γυμνάσιο");
+  await page.getByTestId("student-name").fill(`Μαθητής ${suffix}`);
+  await page.getByTestId("student-account-create").click();
+  await page.getByTestId("student-account-create-submit").click();
+
+  const studentId = (await page.getByTestId("student-account-id").textContent())!.trim();
+  const pin = (await page.getByTestId("student-account-pin").textContent())!.trim();
+  expect(studentId).toMatch(/^\d{8}$/);
+  expect(pin).toMatch(/^\d{6}$/);
+  await expect(page.getByTestId("student-account-issued")).toContainText("μόνο μία φορά");
+
+  await page.getByTestId("student-account-continue").click();
+  await expect(page).toHaveURL(/\/el\/s\/.+\/lesson\//);
+  const lessonUrl = page.url();
+  await expect(page.getByTestId("student-header-id")).toContainText(studentId);
+  await expect(page.getByTestId("change-name")).toContainText("Αποσύνδεση");
+
+  await page.getByTestId("change-name").click();
+  await expect(page.getByTestId("student-account-login")).toBeVisible();
+  await expect(page.getByTestId("student-account-login")).toBeVisible();
+
+  await page.getByTestId("student-account-login").click();
+  await page.getByTestId("student-login-id").fill(studentId);
+  await page.getByTestId("student-login-pin").fill(pin);
+  await page.getByTestId("student-login-submit").click();
+
+  await expect(page).toHaveURL(lessonUrl);
+  await expect(page.getByTestId("student-header-id")).toContainText(studentId);
+});

@@ -93,7 +93,13 @@ export default async function StudentLessonPage({
             <Alert variant="warning">{t("unavailable")}</Alert>
           </div>
         ) : (
-          <LessonTabs token={token} studentName={session.name} studentSchool={session.school} data={data} />
+          <LessonTabs
+            token={token}
+            studentName={session.name}
+            studentSchool={session.school}
+            studentId={session.studentId}
+            data={data}
+          />
         )}
       </main>
     </div>

@@ -9,6 +9,7 @@ export type AttemptAnswerInput = {
 
 export type CreateAttemptInput = {
   lessonId: string;
+  studentAccountId?: string;
   studentName: string;
   normalizedStudentName: string;
   studentSchool: string;
@@ -42,6 +43,7 @@ export async function createAttempt(input: CreateAttemptInput, db: PrismaClient 
       const attempt = await tx.attempt.create({
         data: {
           lessonId: input.lessonId,
+          studentAccountId: input.studentAccountId ?? null,
           studentName: input.studentName,
           normalizedStudentName: input.normalizedStudentName,
           studentSchool: input.studentSchool,

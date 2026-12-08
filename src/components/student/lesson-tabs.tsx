@@ -24,11 +24,13 @@ export function LessonTabs({
   token,
   studentName,
   studentSchool = "",
+  studentId,
   data,
 }: {
   token: string;
   studentName: string;
   studentSchool?: string;
+  studentId?: string;
   data: StudentLessonData;
 }) {
   const t = useTranslations("student");
@@ -94,13 +96,19 @@ export function LessonTabs({
               </>
             ) : null}
             <span data-testid="student-header-name">{t("welcome", { name: studentName })}</span>
+            {studentId ? (
+              <>
+                <span aria-hidden> · </span>
+                <span data-testid="student-header-id">{t("studentIdShort", { studentId })}</span>
+              </>
+            ) : null}
           </p>
         </div>
         <div className="flex items-center gap-2">
           <LocaleSwitcher />
           <Button variant="ghost" size="sm" onClick={changeName} data-testid="change-name">
             <LogOut className="h-4 w-4" aria-hidden />
-            {t("changeName")}
+            {studentId ? t("signOutAccount") : t("changeName")}
           </Button>
         </div>
       </div>

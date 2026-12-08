@@ -13,6 +13,7 @@ import { requireOwnedAttempt } from "@/server/repositories/ownership";
 
 export type AttemptRow = {
   id: string;
+  studentId: string | null;
   studentName: string;
   studentSchool: string;
   mode: AttemptMode;
@@ -46,6 +47,7 @@ export type ScoreBand = { band: string; count: number };
 export type ModeStat = { mode: AttemptMode; count: number; average: number | null };
 export type StudentStat = {
   normalizedName: string;
+  studentId: string | null;
   name: string;
   attempts: number;
   best: number;
@@ -74,6 +76,15 @@ export type SelfAssessmentStats = {
   items: SelfAssessmentItemStat[];
   byActivity: SelfAssessmentActivityStat[];
 };
+
+export type ResultsFilter = {
+  studentId?: string | null;
+};
+
+function normalizedFilterStudentId(filter: ResultsFilter): string | undefined {
+  const value = filter.studentId?.trim();
+  return value ? value : undefined;
+}
 
 export type LessonResults = {
   lesson: { id: string; title: string; classId: string; passThreshold: number };
@@ -104,11 +115,17 @@ function median(values: number[]): number | null {
   return sorted.length % 2 === 0 ? Math.round((sorted[middle - 1] + sorted[middle]) / 2) : sorted[middle];
 }
 
+function studentIdentityKey(attempt: { studentAccountId: string | null; normalizedStudentName: string }): string {
+  return attempt.studentAccountId ?? `name:${attempt.normalizedStudentName}`;
+}
+
 export async function getLessonResults(
   ownerId: string,
   lessonId: string,
   db: PrismaClient = defaultPrisma,
+  filter: ResultsFilter = {},
 ): Promise<LessonResults> {
+  const studentIdFilter = normalizedFilterStudentId(filter);
   const lesson = await db.lesson.findFirst({
     where: { id: lessonId, class: { ownerId } },
     select: {
@@ -123,11 +140,15 @@ export async function getLessonResults(
         include: { translations: true },
       },
       attempts: {
-        where: { completedAt: { not: null } },
+        where: {
+          completedAt: { not: null },
+          ...(studentIdFilter ? { studentAccount: { studentId: studentIdFilter } } : {}),
+        },
         orderBy: { completedAt: "desc" },
-        include: { answers: true },
+        include: { answers: true, studentAccount: { select: { studentId: true } } },
       },
       selfAssessments: {
+        where: studentIdFilter ? { attempt: { studentAccount: { studentId: studentIdFilter } } } : undefined,
         include: {
           attempt: { select: { mode: true, gameKind: true, completedAt: true } },
         },
@@ -141,6 +162,7 @@ export async function getLessonResults(
     const gameKind = attempt.mode === "GAME" ? (attempt.gameKind ?? "MILLIONAIRE") : null;
     return {
       id: attempt.id,
+      studentId: attempt.studentAccount?.studentId ?? null,
       studentName: attempt.studentName,
       studentSchool: attempt.studentSchool,
       mode: attempt.mode,
@@ -279,21 +301,27 @@ export async function getLessonResults(
 
   const studentMap = new Map<
     string,
-    { name: string; percentages: number[]; latest: string }
+    { normalizedName: string; studentId: string | null; name: string; percentages: number[]; latest: string }
   >();
   const isPracticeAttempt = (attempt: { mode: AttemptMode; gameKind: GameKind | null }) =>
     attempt.mode === "GAME" && (attempt.gameKind ?? "MILLIONAIRE") === "MEMORY_MATCH";
   for (const attempt of lesson.attempts.filter((item) => !isPracticeAttempt(item))) {
     const completedAt = (attempt.completedAt ?? attempt.createdAt).toISOString();
-    const existing = studentMap.get(attempt.normalizedStudentName);
+    const key = studentIdentityKey(attempt);
+    const studentId = attempt.studentAccount?.studentId ?? null;
+    const existing = studentMap.get(key);
     if (existing) {
       existing.percentages.push(attempt.percentage);
       if (completedAt > existing.latest) {
         existing.latest = completedAt;
         existing.name = attempt.studentName;
+        existing.normalizedName = attempt.normalizedStudentName;
+        existing.studentId = studentId;
       }
     } else {
-      studentMap.set(attempt.normalizedStudentName, {
+      studentMap.set(key, {
+        normalizedName: attempt.normalizedStudentName,
+        studentId,
         name: attempt.studentName,
         percentages: [attempt.percentage],
         latest: completedAt,
@@ -301,8 +329,9 @@ export async function getLessonResults(
     }
   }
   const students: StudentStat[] = [...studentMap.entries()]
-    .map(([normalizedName, value]) => ({
-      normalizedName,
+    .map(([, value]) => ({
+      normalizedName: value.normalizedName,
+      studentId: value.studentId,
       name: value.name,
       attempts: value.percentages.length,
       best: Math.max(...value.percentages),
@@ -344,7 +373,7 @@ export async function getLessonResults(
     attempts,
     stats: {
       count: attempts.length,
-      uniqueStudents: new Set(lesson.attempts.map((attempt) => attempt.normalizedStudentName)).size,
+      uniqueStudents: new Set(lesson.attempts.map((attempt) => studentIdentityKey(attempt))).size,
       average: averageOf(percentages),
       median: median(percentages),
       passRate:
@@ -375,7 +404,14 @@ export type ClassResults = {
     average: number | null;
     passRate: number | null;
   }>;
-  students: Array<{ normalizedName: string; name: string; attempts: number; average: number | null; lessons: number }>;
+  students: Array<{
+    normalizedName: string;
+    studentId: string | null;
+    name: string;
+    attempts: number;
+    average: number | null;
+    lessons: number;
+  }>;
   stats: { attempts: number; practiceCount: number; students: number; average: number | null };
 };
 
@@ -383,13 +419,23 @@ export async function getClassResults(
   ownerId: string,
   classId: string,
   db: PrismaClient = defaultPrisma,
+  filter: ResultsFilter = {},
 ): Promise<ClassResults> {
+  const studentIdFilter = normalizedFilterStudentId(filter);
   const classroom = await db.class.findFirst({
     where: { id: classId, ownerId },
     include: {
       lessons: {
         orderBy: { createdAt: "desc" },
-        include: { attempts: { where: { completedAt: { not: null } } } },
+        include: {
+          attempts: {
+            where: {
+              completedAt: { not: null },
+              ...(studentIdFilter ? { studentAccount: { studentId: studentIdFilter } } : {}),
+            },
+            include: { studentAccount: { select: { studentId: true } } },
+          },
+        },
       },
     },
   });
@@ -418,22 +464,29 @@ export async function getClassResults(
     };
   });
 
-  const studentMap = new Map<string, { name: string; percentages: number[]; lessons: Set<string> }>();
+  const studentMap = new Map<
+    string,
+    { normalizedName: string; studentId: string | null; name: string; percentages: number[]; lessons: Set<string> }
+  >();
   for (const lesson of classroom.lessons) {
     for (const attempt of lesson.attempts.filter((item) => !isPractice(item))) {
-      const existing = studentMap.get(attempt.normalizedStudentName) ?? {
+      const key = studentIdentityKey(attempt);
+      const existing = studentMap.get(key) ?? {
+        normalizedName: attempt.normalizedStudentName,
+        studentId: attempt.studentAccount?.studentId ?? null,
         name: attempt.studentName,
         percentages: [],
         lessons: new Set<string>(),
       };
       existing.percentages.push(attempt.percentage);
       existing.lessons.add(lesson.id);
-      studentMap.set(attempt.normalizedStudentName, existing);
+      studentMap.set(key, existing);
     }
   }
 
-  const students = [...studentMap.entries()].map(([normalizedName, value]) => ({
-    normalizedName,
+  const students = [...studentMap.values()].map((value) => ({
+    normalizedName: value.normalizedName,
+    studentId: value.studentId,
     name: value.name,
     attempts: value.percentages.length,
     average: Math.round(value.percentages.reduce((sum, item) => sum + item, 0) / value.percentages.length),
@@ -500,6 +553,7 @@ export async function exportLessonCsv(
     results.attempts.map((attempt) => ({
       lesson: results.lesson.title,
       student: attempt.studentName,
+      student_id: attempt.studentId ?? "",
       school: attempt.studentSchool,
       mode: attempt.mode,
       game_kind: attempt.gameKind ?? "",
@@ -514,6 +568,7 @@ export async function exportLessonCsv(
     [
       "lesson",
       "student",
+      "student_id",
       "school",
       "mode",
       "game_kind",
@@ -541,6 +596,7 @@ export async function exportClassCsv(
           attempts: {
             where: { completedAt: { not: null } },
             orderBy: { completedAt: "asc" },
+            include: { studentAccount: { select: { studentId: true } } },
           },
         },
       },
@@ -553,6 +609,7 @@ export async function exportClassCsv(
       class: classroom.name,
       lesson: lesson.title,
       student: attempt.studentName,
+      student_id: attempt.studentAccount?.studentId ?? "",
       school: attempt.studentSchool,
       mode: attempt.mode,
       game_kind: attempt.mode === "GAME" ? (attempt.gameKind ?? "MILLIONAIRE") : "",
@@ -570,6 +627,7 @@ export async function exportClassCsv(
     "class",
     "lesson",
     "student",
+    "student_id",
     "school",
     "mode",
     "game_kind",

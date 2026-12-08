@@ -11,6 +11,8 @@ export type StudentSession = {
   normalizedName: string;
   school: string;
   tokenHash: string;
+  studentAccountId?: string;
+  studentId?: string;
 };
 
 function secret(): Uint8Array {
@@ -22,6 +24,8 @@ export async function createStudentSessionToken(input: {
   normalizedName: string;
   school: string;
   tokenHash: string;
+  studentAccountId?: string;
+  studentId?: string;
 }): Promise<string> {
   return new SignJWT({
     role: "student",
@@ -29,6 +33,8 @@ export async function createStudentSessionToken(input: {
     normalizedName: input.normalizedName,
     school: input.school,
     tokenHash: input.tokenHash,
+    ...(input.studentAccountId ? { studentAccountId: input.studentAccountId } : {}),
+    ...(input.studentId ? { studentId: input.studentId } : {}),
   })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
@@ -51,12 +57,20 @@ export async function verifyStudentSessionToken(token: string): Promise<StudentS
     ) {
       return null;
     }
+    const studentAccountId =
+      typeof payload.studentAccountId === "string" && payload.studentAccountId.length > 0
+        ? payload.studentAccountId
+        : undefined;
+    const studentId =
+      typeof payload.studentId === "string" && payload.studentId.length > 0 ? payload.studentId : undefined;
     return {
       role: "student",
       name: payload.name,
       normalizedName: payload.normalizedName,
       school: payload.school,
       tokenHash: payload.tokenHash,
+      ...(studentAccountId ? { studentAccountId } : {}),
+      ...(studentId ? { studentId } : {}),
     };
   } catch {
     return null;

@@ -1,4 +1,4 @@
-import { GraduationCap, Users } from "lucide-react";
+import { GraduationCap, UserRoundSearch, Users } from "lucide-react";
 import { getTranslations } from "next-intl/server";
 import { LogoutButton } from "@/components/auth/logout-button";
 import { LocaleSwitcher } from "@/components/locale-switcher";
@@ -24,6 +24,16 @@ export async function AdminHeader() {
           </span>
         </Link>
         <div className="flex items-center gap-2">
+          {session ? (
+            <Link
+              href="/admin/students"
+              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-sm font-medium text-muted-foreground hover:bg-secondary hover:text-foreground"
+              aria-label={nav("students")}
+            >
+              <UserRoundSearch className="h-4 w-4" aria-hidden />
+              <span className="hidden sm:inline">{nav("students")}</span>
+            </Link>
+          ) : null}
           {session?.isSuperAdmin ? (
             <Link
               href="/admin/users"

@@ -23,6 +23,32 @@ describe("student identity storage", () => {
     });
   });
 
+  it("round-trips an optional Student ID without storing a PIN", () => {
+    writeStudentIdentity({ name: "Maria", school: "School", studentId: "12345678" });
+
+    expect(readStudentIdentity()).toEqual({
+      name: "Maria",
+      school: "School",
+      studentId: "12345678",
+    });
+    expect(window.localStorage.getItem(STUDENT_IDENTITY_STORAGE_KEY)).not.toContain("pin");
+  });
+
+  it("drops an invalid Student ID but keeps the name and school", () => {
+    window.localStorage.setItem(
+      STUDENT_IDENTITY_STORAGE_KEY,
+      JSON.stringify({ name: "Maria", school: "School", studentId: "abc" }),
+    );
+
+    expect(readStudentIdentity()).toEqual({ name: "Maria", school: "School" });
+  });
+
+  it("does not write an invalid Student ID", () => {
+    writeStudentIdentity({ name: "Maria", school: "School", studentId: "123" });
+
+    expect(readStudentIdentity()).toEqual({ name: "Maria", school: "School" });
+  });
+
   it("returns null when no identity is stored", () => {
     expect(readStudentIdentity()).toBeNull();
   });

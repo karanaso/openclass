@@ -18,6 +18,14 @@ function userKeyFor(username: string): string {
   return `login:fail:user:${username}`;
 }
 
+function studentIpKeyFor(ip: string): string {
+  return `student:fail:ip:${ip}`;
+}
+
+function studentIdKeyFor(studentId: string): string {
+  return `student:fail:id:${studentId}`;
+}
+
 function codeFailureKeyFor(ip: string): string {
   return `lesson-code:fail:${ip}`;
 }
@@ -71,6 +79,52 @@ export async function clearLoginFailures(
 ): Promise<void> {
   await store.del(keyFor(ip));
   if (username) await store.del(userKeyFor(username));
+}
+
+async function studentScopeTtl(key: string, store: RateLimitStore): Promise<number | null> {
+  const env = getEnv();
+  const count = Number((await store.get(key)) ?? "0");
+  if (count < env.LOGIN_MAX_FAILURES) return null;
+  const ttl = await store.ttl(key);
+  return ttl > 0 ? ttl : env.LOGIN_WINDOW_SECONDS;
+}
+
+export async function assertStudentLoginAllowed(
+  ip: string,
+  studentId: string,
+  store: RateLimitStore = getRedis(),
+): Promise<void> {
+  const ttls = await Promise.all([
+    studentScopeTtl(studentIpKeyFor(ip), store),
+    studentScopeTtl(studentIdKeyFor(studentId), store),
+  ]);
+  const blockedTtl = Math.max(...ttls.map((ttl) => ttl ?? 0));
+  if (blockedTtl > 0) {
+    throw new RateLimitError(blockedTtl);
+  }
+}
+
+export async function recordStudentLoginFailure(
+  ip: string,
+  studentId: string,
+  store: RateLimitStore = getRedis(),
+): Promise<void> {
+  const env = getEnv();
+  for (const key of [studentIpKeyFor(ip), studentIdKeyFor(studentId)]) {
+    const count = await store.incr(key);
+    if (count === 1) {
+      await store.expire(key, env.LOGIN_WINDOW_SECONDS);
+    }
+  }
+}
+
+export async function clearStudentLoginFailures(
+  ip: string,
+  studentId: string,
+  store: RateLimitStore = getRedis(),
+): Promise<void> {
+  await store.del(studentIpKeyFor(ip));
+  await store.del(studentIdKeyFor(studentId));
 }
 
 export async function assertCodeLookupAllowed(

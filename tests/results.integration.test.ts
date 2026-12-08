@@ -358,7 +358,7 @@ describe("results analytics", () => {
     const { classroom, lessonA } = await seed();
     const lessonCsv = await results.exportLessonCsv(owner.id, lessonA.id);
     expect(lessonCsv.split("\r\n")[0]).toBe(
-      "lesson,student,school,mode,game_kind,practice,score,max_score,percentage,passed,duration_ms,completed_at",
+      "lesson,student,student_id,school,mode,game_kind,practice,score,max_score,percentage,passed,duration_ms,completed_at",
     );
     expect(lessonCsv).toContain('"Maria ""M"", Test"');
     expect(lessonCsv).toContain("School A");
@@ -486,5 +486,128 @@ describe("self-assessment analytics", () => {
     expect(afterDelete.selfAssessment.submitted).toBe(0);
     expect(afterDelete.selfAssessment.eligibleAttempts).toBe(2);
     expect(afterDelete.selfAssessment.items.every((item) => item.responses === 0)).toBe(true);
+  });
+});
+
+describe("student identity in results", () => {
+  async function createAccount(studentId: string) {
+    return prisma.studentAccount.create({
+      data: {
+        studentId,
+        pinHash: "not-used",
+        name: "Account Maria",
+        normalizedName: "account maria",
+        school: "School A",
+      },
+    });
+  }
+
+  it("groups attempts by account, reports the Student ID, and counts the student once", async () => {
+    const { lessonA } = await seed();
+    const account = await createAccount("12345678");
+
+    for (const [studentName, normalizedName, percentage] of [
+      ["Account Maria", "account-maria-1", 100],
+      ["M. Papadopoulou", "account-maria-2", 60],
+    ] as const) {
+      await prisma.attempt.create({
+        data: {
+          lessonId: lessonA.id,
+          studentAccountId: account.id,
+          studentName,
+          normalizedStudentName: normalizedName,
+          studentSchool: "School A",
+          mode: "QUESTIONNAIRE",
+          locale: "en",
+          score: percentage,
+          maxScore: 100,
+          percentage,
+          passed: true,
+          durationMs: 1000,
+          completedAt: new Date(),
+        },
+      });
+    }
+
+    const report = await results.getLessonResults(owner.id, lessonA.id);
+    expect(report.stats.uniqueStudents).toBe(4);
+    expect(report.attempts.every((attempt) => typeof attempt.studentId === "string" || attempt.studentId === null)).toBe(true);
+    expect(report.attempts.filter((attempt) => attempt.studentId === "12345678")).toHaveLength(2);
+    expect(report.students.find((student) => student.studentId === "12345678")).toMatchObject({
+      attempts: 2,
+      best: 100,
+      average: 80,
+    });
+  });
+
+  it("filters lesson and class results by Student ID", async () => {
+    const { classroom, lessonA } = await seed();
+    const account = await createAccount("22334455");
+    await prisma.attempt.create({
+      data: {
+        lessonId: lessonA.id,
+        studentAccountId: account.id,
+        studentName: "Account Maria",
+        normalizedStudentName: "account-maria",
+        studentSchool: "School A",
+        mode: "QUESTIONNAIRE",
+        locale: "en",
+        score: 100,
+        maxScore: 100,
+        percentage: 100,
+        passed: true,
+        durationMs: 1000,
+        completedAt: new Date(),
+      },
+    });
+
+    const filtered = await results.getLessonResults(owner.id, lessonA.id, undefined, { studentId: "22334455" });
+    expect(filtered.stats.count).toBe(1);
+    expect(filtered.attempts[0]).toMatchObject({ studentId: "22334455", percentage: 100 });
+
+    const unknown = await results.getLessonResults(owner.id, lessonA.id, undefined, { studentId: "99999999" });
+    expect(unknown.stats.count).toBe(0);
+    expect(unknown.attempts).toEqual([]);
+    expect(unknown.students).toEqual([]);
+
+    const cleared = await results.getLessonResults(owner.id, lessonA.id, undefined, { studentId: "" });
+    expect(cleared.stats.count).toBe(4);
+
+    const classFiltered = await results.getClassResults(owner.id, classroom.id, undefined, { studentId: "22334455" });
+    expect(classFiltered.students).toHaveLength(1);
+    expect(classFiltered.students[0].studentId).toBe("22334455");
+    expect(classFiltered.lessons.find((lesson) => lesson.id === lessonA.id)?.attempts).toBe(1);
+  });
+
+  it("exports the Student ID and leaves guest rows blank", async () => {
+    const { lessonA, classroom } = await seed();
+    const account = await createAccount("33445566");
+    await prisma.attempt.create({
+      data: {
+        lessonId: lessonA.id,
+        studentAccountId: account.id,
+        studentName: "Account Maria",
+        normalizedStudentName: "account-maria",
+        studentSchool: "School A",
+        mode: "QUESTIONNAIRE",
+        locale: "en",
+        score: 100,
+        maxScore: 100,
+        percentage: 100,
+        passed: true,
+        durationMs: 1000,
+        completedAt: new Date(),
+      },
+    });
+
+    const lessonCsv = await results.exportLessonCsv(owner.id, lessonA.id);
+    expect(lessonCsv.split("\r\n")[0]).toContain("student_id");
+    expect(lessonCsv).toContain(",33445566,");
+    const guestRow = lessonCsv.split("\r\n").find((row) => row.includes("Nikos"))!;
+    expect(guestRow).toContain(",,");
+
+    const classCsv = await results.exportClassCsv(owner.id, classroom.id);
+    expect(classCsv.split("\r\n")[0]).toContain("student_id");
+    expect(classCsv).toContain(",33445566,");
   });
 });

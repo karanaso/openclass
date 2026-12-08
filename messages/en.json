@@ -49,7 +49,8 @@
     "admin": "Admin",
     "results": "Results",
     "settings": "Settings",
-    "users": "Users"
+    "users": "Users",
+    "students": "Students"
   },
   "home": {
     "badge": "AI · PDF → Cards · Game · Quiz",
@@ -288,7 +289,15 @@
     "noSuggestions": "No suitable suggestions were found.",
     "suggestionFailed": "Could not get suggestions. Try again.",
     "suggestionLimitReached": "This lesson has reached its resource limit.",
-    "aiUnverified": "AI suggestion · verify before approving"
+    "aiUnverified": "AI suggestion · verify before approving",
+    "studentsTitle": "Students",
+    "studentsSubtitle": "Search students across all your classes by name or Student ID.",
+    "studentSearchLabel": "Name or Student ID",
+    "studentSearchPlaceholder": "e.g. Maria or 12345678",
+    "studentSearchAction": "Search",
+    "studentSearchEmpty": "Enter a name or Student ID to search.",
+    "studentSearchNoResults": "No students found in your classes.",
+    "studentSearchLessons": "Lessons"
   },
   "student": {
     "nameTitle": "What is your name?",
@@ -481,7 +490,30 @@
         "yourRatings": "Your ratings",
         "ratingAria": "{statement}: {value} of 5, {label}"
       }
-    }
+    },
+    "accountOr": "or use a student account",
+    "createAccount": "Create account",
+    "loginAccount": "Log in",
+    "accountCreateTitle": "Create a student account",
+    "accountCreateHint": "The school and name above are saved under a new Student ID.",
+    "accountCreateSubmit": "Create my account",
+    "creatingAccount": "Creating…",
+    "accountLoginTitle": "Log in with your Student ID",
+    "studentIdLabel": "Student ID",
+    "studentIdPlaceholder": "e.g. 12345678",
+    "pinLabel": "PIN",
+    "pinPlaceholder": "6-digit PIN",
+    "accountLoginSubmit": "Log in",
+    "loggingIn": "Logging in…",
+    "invalidCredentials": "The Student ID or PIN is incorrect.",
+    "tooManyAttempts": "Too many attempts. Wait a moment and try again.",
+    "createAccountFailed": "Could not create the account. Try again.",
+    "loginFailed": "Could not log in. Try again.",
+    "accountCreatedTitle": "Save your codes",
+    "accountCreatedHint": "Write down your Student ID and PIN. The PIN is shown only once and cannot be recovered.",
+    "continueToLesson": "Continue to lesson",
+    "studentIdShort": "ID {studentId}",
+    "signOutAccount": "Sign out"
   },
   "results": {
     "title": "Results",
@@ -542,7 +574,13 @@
     "selfAssessmentLearning": "Learning self-assessment",
     "selfAssessmentExperience": "Activity experience",
     "selfAssessmentEmpty": "No self-assessments yet. Students can rate themselves after a quiz or game.",
-    "selfAssessmentPrivacy": "Ratings are shown only as aggregates; no student names or individual ratings appear here."
+    "selfAssessmentPrivacy": "Ratings are shown only as aggregates; no student names or individual ratings appear here.",
+    "studentId": "Student ID",
+    "filterByStudentId": "Filter by Student ID",
+    "studentIdPlaceholder": "Student ID",
+    "filter": "Filter",
+    "clearFilter": "Clear",
+    "filterNoMatch": "No attempts found for this Student ID."
   },
   "errors": {
     "generic": "Something went wrong. Try again.",

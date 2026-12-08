@@ -49,7 +49,8 @@
     "admin": "Διαχείριση",
     "results": "Αποτελέσματα",
     "settings": "Ρυθμίσεις",
-    "users": "Χρήστες"
+    "users": "Χρήστες",
+    "students": "Μαθητές"
   },
   "home": {
     "badge": "AI · PDF → Κάρτες · Παιχνίδι · Αξιολόγηση",
@@ -288,7 +289,15 @@
     "noSuggestions": "Δεν βρέθηκαν κατάλληλες προτάσεις.",
     "suggestionFailed": "Δεν ήταν δυνατή η λήψη προτάσεων. Δοκιμάστε ξανά.",
     "suggestionLimitReached": "Το μάθημα έχει φτάσει το όριο πηγών.",
-    "aiUnverified": "Πρόταση AI · ελέγξτε πριν την έγκριση"
+    "aiUnverified": "Πρόταση AI · ελέγξτε πριν την έγκριση",
+    "studentsTitle": "Μαθητές",
+    "studentsSubtitle": "Αναζήτησε μαθητές σε όλες τις τάξεις σου με όνομα ή Student ID.",
+    "studentSearchLabel": "Όνομα ή Student ID",
+    "studentSearchPlaceholder": "π.χ. Μαρία ή 12345678",
+    "studentSearchAction": "Αναζήτηση",
+    "studentSearchEmpty": "Γράψε όνομα ή Student ID για αναζήτηση.",
+    "studentSearchNoResults": "Δεν βρέθηκαν μαθητές στις τάξεις σου.",
+    "studentSearchLessons": "Μαθήματα"
   },
   "student": {
     "nameTitle": "Πώς σε λένε;",
@@ -481,7 +490,30 @@
         "yourRatings": "Οι βαθμολογίες σου",
         "ratingAria": "{statement}: {value} από 5, {label}"
       }
-    }
+    },
+    "accountOr": "ή με μαθητικό λογαριασμό",
+    "createAccount": "Δημιουργία λογαριασμού",
+    "loginAccount": "Σύνδεση",
+    "accountCreateTitle": "Δημιούργησε μαθητικό λογαριασμό",
+    "accountCreateHint": "Το σχολείο και το όνομα παραπάνω θα αποθηκευτούν σε νέο Student ID.",
+    "accountCreateSubmit": "Δημιουργία λογαριασμού",
+    "creatingAccount": "Δημιουργία…",
+    "accountLoginTitle": "Σύνδεση με Student ID",
+    "studentIdLabel": "Student ID",
+    "studentIdPlaceholder": "π.χ. 12345678",
+    "pinLabel": "PIN",
+    "pinPlaceholder": "6ψήφιο PIN",
+    "accountLoginSubmit": "Σύνδεση",
+    "loggingIn": "Σύνδεση…",
+    "invalidCredentials": "Το Student ID ή το PIN δεν είναι σωστό.",
+    "tooManyAttempts": "Πάρα πολλές προσπάθειες. Περίμενε λίγο και δοκίμασε ξανά.",
+    "createAccountFailed": "Δεν ήταν δυνατή η δημιουργία του λογαριασμού. Δοκίμασε ξανά.",
+    "loginFailed": "Δεν ήταν δυνατή η σύνδεση. Δοκίμασε ξανά.",
+    "accountCreatedTitle": "Κράτησε τους κωδικούς σου",
+    "accountCreatedHint": "Γράψε το Student ID και το PIN σου. Το PIN εμφανίζεται μόνο μία φορά και δεν μπορεί να ανακτηθεί.",
+    "continueToLesson": "Συνέχεια στο μάθημα",
+    "studentIdShort": "ID {studentId}",
+    "signOutAccount": "Αποσύνδεση"
   },
   "results": {
     "title": "Αποτελέσματα",
@@ -542,7 +574,13 @@
     "selfAssessmentLearning": "Αυτοαξιολόγηση μάθησης",
     "selfAssessmentExperience": "Εμπειρία δραστηριότητας",
     "selfAssessmentEmpty": "Δεν υπάρχουν αυτοαξιολογήσεις ακόμη. Οι μαθητές μπορούν να αξιολογήσουν τον εαυτό τους μετά από κουίζ ή παιχνίδι.",
-    "selfAssessmentPrivacy": "Οι βαθμολογίες εμφανίζονται μόνο συγκεντρωτικά· δεν εμφανίζονται ονόματα μαθητών ή ατομικές βαθμολογίες."
+    "selfAssessmentPrivacy": "Οι βαθμολογίες εμφανίζονται μόνο συγκεντρωτικά· δεν εμφανίζονται ονόματα μαθητών ή ατομικές βαθμολογίες.",
+    "studentId": "Student ID",
+    "filterByStudentId": "Φίλτρο με Student ID",
+    "studentIdPlaceholder": "Student ID",
+    "filter": "Φίλτρο",
+    "clearFilter": "Καθαρισμός",
+    "filterNoMatch": "Δεν βρέθηκαν προσπάθειες για αυτό το Student ID."
   },
   "errors": {
     "generic": "Κάτι πήγε στραβά. Δοκίμασε ξανά.",

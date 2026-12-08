@@ -114,6 +114,22 @@ model RegistrationInvite {
   @@index([createdById, createdAt])
 }
 
+model StudentAccount {
+  id             String    @id @default(cuid())
+  studentId      String    @unique
+  pinHash        String
+  name           String
+  normalizedName String
+  school         String
+  lastLoginAt    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  attempts Attempt[]
+
+  @@index([normalizedName])
+}
+
 model Class {
   id          String   @id @default(cuid())
   ownerId     String
@@ -154,16 +170,16 @@ model Lesson {
   processingStartedAt DateTime?
   readyAt             DateTime?
 
-  class      Class            @relation(fields: [classId], references: [id], onDelete: Cascade)
-  pages      LessonPage[]
-  jobs       GenerationJob[]
-  cards      Card[]
-  questions  Question[]
-  shareLinks ShareLink[]
-  attempts   Attempt[]
-  drafts     AttemptDraft[]
-  deckViews  DeckView[]
-  resources  LessonResource[]
+  class           Class            @relation(fields: [classId], references: [id], onDelete: Cascade)
+  pages           LessonPage[]
+  jobs            GenerationJob[]
+  cards           Card[]
+  questions       Question[]
+  shareLinks      ShareLink[]
+  attempts        Attempt[]
+  drafts          AttemptDraft[]
+  deckViews       DeckView[]
+  resources       LessonResource[]
   selfAssessments SelfAssessment[]
 
   @@index([classId, createdAt])
@@ -286,6 +302,7 @@ model ShareLink {
 model Attempt {
   id                    String      @id @default(cuid())
   lessonId              String
+  studentAccountId      String?
   studentName           String
   normalizedStudentName String
   studentSchool         String      @default("")
@@ -310,14 +327,16 @@ model Attempt {
   completedAt           DateTime?
   createdAt             DateTime    @default(now())
 
-  lesson  Lesson          @relation(fields: [lessonId], references: [id], onDelete: Cascade)
-  answers AttemptAnswer[]
+  lesson         Lesson          @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  studentAccount StudentAccount? @relation(fields: [studentAccountId], references: [id], onDelete: SetNull)
+  answers        AttemptAnswer[]
   selfAssessment SelfAssessment?
 
   @@unique([lessonId, idempotencyKey])
   @@index([lessonId, normalizedStudentName, mode])
   @@index([lessonId, mode, gameKind])
   @@index([lessonId, completedAt])
+  @@index([studentAccountId])
 }
 
 model SelfAssessment {

@@ -27,6 +27,7 @@ export async function POST(request: Request, context: { params: Promise<{ token:
 
     const result = await submitQuestionnaire({
       lessonId,
+      studentAccountId: session.studentAccountId,
       studentName: session.name,
       normalizedStudentName: session.normalizedName,
       studentSchool: session.school,

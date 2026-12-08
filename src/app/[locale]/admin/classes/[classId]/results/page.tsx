@@ -7,15 +7,20 @@ import { requireTeacher } from "@/server/auth/guard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 
 export const dynamic = "force-dynamic";
 
 export default async function ClassResultsPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ locale: string; classId: string }>;
+  searchParams: Promise<{ studentId?: string }>;
 }) {
   const { locale, classId } = await params;
+  const { studentId } = await searchParams;
+  const filterStudentId = typeof studentId === "string" ? studentId.trim() : "";
   setRequestLocale(locale);
   const t = await getTranslations("results");
   const admin = await getTranslations("admin");
@@ -23,7 +28,7 @@ export default async function ClassResultsPage({
 
   let results;
   try {
-    results = await getClassResults(session.userId, classId);
+    results = await getClassResults(session.userId, classId, undefined, { studentId: filterStudentId });
   } catch {
     notFound();
   }
@@ -51,6 +56,36 @@ export default async function ClassResultsPage({
           </Button>
         </a>
       </div>
+
+      <form method="get" className="flex flex-wrap items-end gap-2" data-testid="class-results-filter">
+        <div className="space-y-1">
+          <label htmlFor="class-student-id-filter" className="text-xs font-medium text-muted-foreground">
+            {t("filterByStudentId")}
+          </label>
+          <Input
+            id="class-student-id-filter"
+            name="studentId"
+            defaultValue={filterStudentId}
+            placeholder={t("studentIdPlaceholder")}
+            inputMode="numeric"
+            maxLength={8}
+            className="w-48"
+            data-testid="results-filter-student-id"
+          />
+        </div>
+        <Button type="submit" variant="outline" data-testid="results-filter-submit">
+          {t("filter")}
+        </Button>
+        {filterStudentId ? (
+          <Link
+            href={`/admin/classes/${classId}/results`}
+            className="pb-2 text-sm text-muted-foreground hover:text-foreground"
+            data-testid="results-filter-clear"
+          >
+            {t("clearFilter")}
+          </Link>
+        ) : null}
+      </form>
 
       <div className="grid gap-4 sm:grid-cols-4">
         {[
@@ -123,6 +158,7 @@ export default async function ClassResultsPage({
                 <thead className="border-b text-xs uppercase text-muted-foreground">
                   <tr>
                     <th className="py-2 pr-3">{t("student")}</th>
+                    <th className="py-2 pr-3">{t("studentId")}</th>
                     <th className="py-2 pr-3">{t("attempts")}</th>
                     <th className="py-2 pr-3">{t("lesson")}</th>
                     <th className="py-2 pr-3">{t("average")}</th>
@@ -130,8 +166,9 @@ export default async function ClassResultsPage({
                 </thead>
                 <tbody>
                   {results.students.map((student) => (
-                    <tr key={student.normalizedName} className="border-b last:border-0">
+                    <tr key={student.studentId ?? student.normalizedName} className="border-b last:border-0">
                       <td className="py-2 pr-3 font-medium">{student.name}</td>
+                      <td className="py-2 pr-3 font-mono text-xs">{student.studentId ?? "—"}</td>
                       <td className="py-2 pr-3">{student.attempts}</td>
                       <td className="py-2 pr-3">{student.lessons}</td>
                       <td className="py-2 pr-3">

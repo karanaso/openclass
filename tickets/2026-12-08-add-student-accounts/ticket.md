@@ -2,7 +2,8 @@
 
 - Change: `add-student-accounts`
 - Created: `2026-12-08`
-- Status: proposed
+- Status: implemented
+- Implemented: `2026-12-08`
 
 ## Request
 
@@ -15,11 +16,17 @@ lets change how a user/student is identified in the system. now he types in the 
 - The teacher console gets a **new cross-class student search page** (scoped to the teacher's own classes) searching by name or Student ID and showing ID plus performance.
 - **All result surfaces** show the Student ID (lesson attempt lists, per-student summaries, class summaries, CSV exports), and results can be **filtered by Student ID**.
 
+## Implementation
+
+- Completed: `2026-12-08`
+- Tasks: 29/29
+- Verification: `npm test` (391 tests), `npm run test:integration` (227 tests), `npm run typecheck`, `npm run lint`, `npx playwright test e2e/student.spec.ts` (6 tests)
+
 ## Cost
 
-<!-- opsx-cost:{"version":1,"stages":[{"stage":"propose","session":"ses_dabeff59affeMVdWL9aQufG50x","sessionCost":0.0320669,"input":71888,"output":15447,"reasoning":8870,"at":"2026-12-08T05:14:53.913Z"}],"estimate":{"amount":0.21038048,"low":0.10519024,"high":0.31557072,"tasks":29,"perTaskCost":0.0072545,"basis":"median historical apply cost per task","samples":8,"at":"2026-12-08T05:14:55.670Z"}} -->
+<!-- opsx-cost:{"version":1,"stages":[{"stage":"propose","session":"ses_dabeff59affeMVdWL9aQufG50x","sessionCost":0.0320669,"input":71888,"output":15447,"reasoning":8870,"at":"2026-12-08T05:14:53.913Z"},{"stage":"apply","session":"ses_dabeff59affeMVdWL9aQufG50x","sessionCost":0.16886444,"input":163114,"output":66013,"reasoning":27615,"at":"2026-12-08T06:33:49.077Z"},{"stage":"archive","session":"ses_dabeff59affeMVdWL9aQufG50x","sessionCost":0.18342103,"input":181127,"output":68921,"reasoning":29330,"at":"2026-12-08T06:49:35.355Z"}],"estimate":{"amount":0.21038048,"low":0.10519024,"high":0.31557072,"tasks":29,"perTaskCost":0.0072545,"basis":"median historical apply cost per task","samples":8,"at":"2026-12-08T05:14:55.670Z"}} -->
 
-Total (propose → apply → archive): **$0.0321**. Updated 2026-12-08T05:14:55.670Z.
+Total (propose → apply → archive): **$0.1834**. Updated 2026-12-08T06:49:35.356Z.
 
 Estimate: **$0.21** (range $0.11–$0.32) for 29 tasks.
 Basis: median historical apply cost per task; 8 historical apply samples.
@@ -29,4 +36,6 @@ Estimated from OpenCode session cost, including subagent sessions. A session sha
 | Stage | Cost | Tokens (in / out / reasoning) | Session |
 | --- | ---: | ---: | --- |
 | Propose | $0.0321 | 71,888 / 15,447 / 8,870 | `ses_dabeff59affeMVdWL9aQufG50x` |
-| **Total** | **$0.0321** | 71,888 / 15,447 / 8,870 | |
+| Apply | $0.1368 | 91,226 / 50,566 / 18,745 | `ses_dabeff59affeMVdWL9aQufG50x` |
+| Archive | $0.0146 | 18,013 / 2,908 / 1,715 | `ses_dabeff59affeMVdWL9aQufG50x` |
+| **Total** | **$0.1834** | 181,127 / 68,921 / 29,330 | |
