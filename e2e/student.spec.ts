@@ -206,6 +206,25 @@ test("students can learn, play, and be assessed from a share link", async ({ pag
   await expect(classSummary).not.toContainText("Classmate A");
   await expect(classSummary).not.toContainText("Classmate B");
 
+  // Reopening shows the completed result; Retake creates a second stored attempt.
+  await page.reload();
+  await expect(page.getByTestId("quiz-result")).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("button", { name: "Επανάληψη αξιολόγησης" }).click();
+  await expect(page.getByTestId("quiz-result")).not.toBeVisible();
+  for (let index = 0; index < 25; index += 1) {
+    if ((await page.getByTestId("quiz-question").count()) === 0) break;
+    await page.getByTestId("quiz-option-a").click();
+    const next = page.getByRole("button", { name: "Επόμενο" });
+    if ((await next.count()) > 0) {
+      await next.click();
+    } else {
+      break;
+    }
+  }
+  await page.getByTestId("quiz-submit").first().click();
+  await expect(page.getByTestId("quiz-result")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("quiz-class-summary")).toContainText("Προσπάθειες: 4");
+
   // Locale switch keeps the lesson and tab
   await page.getByRole("combobox", { name: "Γλώσσα" }).selectOption("en");
   await expect(page).toHaveURL(/\/en\/s\/.+\/lesson\//);
@@ -258,6 +277,10 @@ test("students can learn, play, and be assessed from a share link", async ({ pag
   const csvText = await csv.text();
   expect(csvText.split("\r\n")[0]).toContain("school");
   expect(csvText).toContain("1ο Γυμνάσιο");
+  const quizRows = csvText
+    .split("\r\n")
+    .filter((line) => line.includes(`Μαθήτρια ${suffix}`) && line.includes("QUESTIONNAIRE"));
+  expect(quizRows).toHaveLength(2);
 
   await page.goto(`/el/admin/classes/${classId}/results`);
   await expect(page.getByText("Σύνοψη τάξης")).toBeVisible();

@@ -36,7 +36,6 @@ type Props = {
   locale: "el" | "en";
   initialAnswers: Record<string, string>;
   existingResult: QuestionnaireResult | null;
-  canRetake: boolean;
 };
 
 export function Questionnaire({
@@ -46,14 +45,13 @@ export function Questionnaire({
   locale,
   initialAnswers,
   existingResult,
-  canRetake,
 }: Props) {
   const t = useTranslations("student");
   const tc = useTranslations("common");
   const [answers, setAnswers] = useState<Record<string, string>>(initialAnswers);
   const [current, setCurrent] = useState(0);
   const [result, setResult] = useState<QuestionnaireResult | null>(existingResult);
-  const [showResult, setShowResult] = useState(Boolean(existingResult && !canRetake));
+  const [showResult, setShowResult] = useState(Boolean(existingResult));
   const [celebrate, setCelebrate] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -104,7 +102,7 @@ export function Questionnaire({
       }
       setResult(data.result);
       setShowResult(true);
-      setCelebrate(data.blocked !== true);
+      setCelebrate(true);
       stopAmbience();
     } catch {
       setError(t("unavailable"));
@@ -148,13 +146,11 @@ export function Questionnaire({
               >
                 {result.passed ? t("passed") : t("failed")}
               </Badge>
-              {canRetake ? (
-                <div className="mt-4">
-                  <Button variant="outline" className="rounded-full bg-transparent" onClick={retake}>
-                    {t("startQuiz")}
-                  </Button>
-                </div>
-              ) : null}
+              <div className="mt-4">
+                <Button variant="outline" className="rounded-full bg-transparent" onClick={retake}>
+                  {t("retakeQuiz")}
+                </Button>
+              </div>
             </StagePanel>
 
             <StagePanel className="p-5" data-testid="quiz-class-summary">

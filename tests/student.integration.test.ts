@@ -615,7 +615,7 @@ describe("questionnaire class summary data", () => {
 });
 
 describe("questionnaire grading", () => {
-  it("grades answers, returns feedback, and blocks a second attempt", async () => {
+  it("grades answers, returns feedback, and allows retakes with idempotent submissions", async () => {
     const { lesson } = await createLessonFixture();
     const questions = await prisma.question.findMany({ where: { lessonId: lesson.id, mode: "QUESTIONNAIRE" }, orderBy: { position: "asc" } });
     const result = await questionnaire.submitQuestionnaire({
@@ -627,14 +627,12 @@ describe("questionnaire grading", () => {
       answers: questions.map((question) => ({ questionId: question.id, optionId: "a" })),
       durationMs: 5000,
       idempotencyKey: "submit-1",
-      retakeEnabled: false,
       passThreshold: 60,
     });
-    expect(result.blocked).toBe(false);
-    expect(result.result.score).toBe(3);
-    expect(result.result.percentage).toBe(100);
-    expect(result.result.feedback).toHaveLength(3);
-    const stored = await prisma.attempt.findUniqueOrThrow({ where: { id: result.result.attemptId } });
+    expect(result.score).toBe(3);
+    expect(result.percentage).toBe(100);
+    expect(result.feedback).toHaveLength(3);
+    const stored = await prisma.attempt.findUniqueOrThrow({ where: { id: result.attemptId } });
     expect(stored.studentSchool).toBe("Test School");
 
     const duplicate = await questionnaire.submitQuestionnaire({
@@ -645,12 +643,24 @@ describe("questionnaire grading", () => {
       locale: "en",
       answers: [],
       durationMs: 1,
-      idempotencyKey: "submit-2",
-      retakeEnabled: false,
+      idempotencyKey: "submit-1",
       passThreshold: 60,
     });
-    expect(duplicate.blocked).toBe(true);
-    expect(duplicate.result.score).toBe(3);
+    expect(duplicate.attemptId).toBe(result.attemptId);
+    expect(duplicate.score).toBe(3);
+
+    const secondAttempt = await questionnaire.submitQuestionnaire({
+      lessonId: lesson.id,
+      studentName: "Maria",
+      normalizedStudentName: "maria",
+      studentSchool: "Test School",
+      locale: "en",
+      answers: questions.map((question) => ({ questionId: question.id, optionId: "a" })),
+      durationMs: 1,
+      idempotencyKey: "submit-2",
+      passThreshold: 60,
+    });
+    expect(secondAttempt.attemptId).not.toBe(result.attemptId);
   });
 
   it("keeps the school supplied for each attempt", async () => {
@@ -666,7 +676,6 @@ describe("questionnaire grading", () => {
         answers: [{ questionId: questions[0].id, optionId: "a" }],
         durationMs: 1000,
         idempotencyKey,
-        retakeEnabled: true,
         passThreshold: 60,
       });
 
@@ -678,8 +687,8 @@ describe("questionnaire grading", () => {
       select: { id: true, studentSchool: true },
     });
     expect(rows.map((row) => row.studentSchool)).toEqual(["School A", "School B"]);
-    expect(rows.find((row) => row.id === first.result.attemptId)?.studentSchool).toBe("School A");
-    expect(rows.find((row) => row.id === second.result.attemptId)?.studentSchool).toBe("School B");
+    expect(rows.find((row) => row.id === first.attemptId)?.studentSchool).toBe("School A");
+    expect(rows.find((row) => row.id === second.attemptId)?.studentSchool).toBe("School B");
   });
 
   it("allows retakes with a new attempt and keeps idempotent submissions", async () => {
@@ -694,11 +703,10 @@ describe("questionnaire grading", () => {
       answers: [{ questionId: questions[0].id, optionId: "a" }],
       durationMs: 1000,
       idempotencyKey: "retake-1",
-      retakeEnabled: true,
       passThreshold: 60,
     });
-    expect(first.result.score).toBe(1);
-    expect(first.result.percentage).toBe(33);
+    expect(first.score).toBe(1);
+    expect(first.percentage).toBe(33);
 
     const same = await questionnaire.submitQuestionnaire({
       lessonId: lesson.id,
@@ -709,10 +717,9 @@ describe("questionnaire grading", () => {
       answers: [{ questionId: questions[0].id, optionId: "b" }],
       durationMs: 1000,
       idempotencyKey: "retake-1",
-      retakeEnabled: true,
       passThreshold: 60,
     });
-    expect(same.result.attemptId).toBe(first.result.attemptId);
+    expect(same.attemptId).toBe(first.attemptId);
 
     const newAttempt = await questionnaire.submitQuestionnaire({
       lessonId: lesson.id,
@@ -723,10 +730,9 @@ describe("questionnaire grading", () => {
       answers: questions.map((question) => ({ questionId: question.id, optionId: "a" })),
       durationMs: 1000,
       idempotencyKey: "retake-2",
-      retakeEnabled: true,
       passThreshold: 60,
     });
-    expect(newAttempt.result.attemptId).not.toBe(first.result.attemptId);
+    expect(newAttempt.attemptId).not.toBe(first.attemptId);
   });
 
   it("returns the same class summary from submission and a reloaded result", async () => {
@@ -767,11 +773,10 @@ describe("questionnaire grading", () => {
       answers: questions.map((question) => ({ questionId: question.id, optionId: "a" })),
       durationMs: 1000,
       idempotencyKey: "class-summary-1",
-      retakeEnabled: false,
       passThreshold: 60,
     });
 
-    expect(submitted.result.classSummary).toEqual({
+    expect(submitted.classSummary).toEqual({
       attempts: 3,
       average: 60,
       highest: 100,
@@ -792,9 +797,9 @@ describe("questionnaire grading", () => {
       token: "test-token",
       normalizedStudentName: "maria",
     });
-    expect(loaded?.existingResult?.classSummary).toEqual(submitted.result.classSummary);
+    expect(loaded?.existingResult?.classSummary).toEqual(submitted.classSummary);
 
-    const summaryPayload = JSON.stringify(submitted.result.classSummary);
+    const summaryPayload = JSON.stringify(submitted.classSummary);
     expect(summaryPayload).not.toContain("Maria");
     expect(summaryPayload).not.toContain("maria");
     expect(summaryPayload).not.toContain("Nikos");
@@ -805,7 +810,7 @@ describe("questionnaire grading", () => {
     expect(summaryPayload).not.toContain("studentName");
     expect(summaryPayload).not.toContain("normalizedStudentName");
     expect(summaryPayload).not.toContain("answers");
-    expect(Object.keys(submitted.result.classSummary ?? {}).sort()).toEqual(
+    expect(Object.keys(submitted.classSummary ?? {}).sort()).toEqual(
       ["attempts", "average", "currentBand", "distribution", "highest", "lowest"].sort(),
     );
   });

@@ -75,7 +75,6 @@ function renderQuiz() {
       locale="en"
       initialAnswers={{}}
       existingResult={null}
-      canRetake
     />,
   );
 }

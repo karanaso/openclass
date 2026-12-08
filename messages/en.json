@@ -337,6 +337,7 @@
     "gameEnded": "This game has ended. Start a new one.",
     "gameExpired": "This game expired after a period of inactivity. Start a new one.",
     "startQuiz": "Start quiz",
+    "retakeQuiz": "Retake quiz",
     "questionOf": "Question {current} of {total}",
     "score": "Score",
     "selected": "Selected",
@@ -391,6 +392,8 @@
     "resourceUnavailable": "This resource link is not available.",
     "arcade": {
       "chooseMode": "Choose a game",
+      "fullscreen": "Full screen",
+      "exitFullscreen": "Exit full screen",
       "noCards": "This lesson does not have enough cards for Memory Match yet.",
       "notReached": "Not reached",
       "modes": {

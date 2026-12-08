@@ -22,10 +22,10 @@ export async function POST(request: Request, context: { params: Promise<{ token:
     assertLessonInShare(share, lessonId);
     const body = bodySchema.parse(await request.json());
 
-    const lesson = await prisma.lesson.findUnique({ where: { id: lessonId }, select: { sourceLocale: true, retakeEnabled: true, passThreshold: true } });
+    const lesson = await prisma.lesson.findUnique({ where: { id: lessonId }, select: { sourceLocale: true, passThreshold: true } });
     if (!lesson) throw new AppError("not_found", "Lesson not found", 404);
 
-    const outcome = await submitQuestionnaire({
+    const result = await submitQuestionnaire({
       lessonId,
       studentName: session.name,
       normalizedStudentName: session.normalizedName,
@@ -34,10 +34,9 @@ export async function POST(request: Request, context: { params: Promise<{ token:
       answers: body.answers,
       durationMs: body.durationMs,
       idempotencyKey: body.idempotencyKey,
-      retakeEnabled: lesson.retakeEnabled,
       passThreshold: lesson.passThreshold,
     });
 
-    return json({ blocked: outcome.blocked, result: outcome.result });
+    return json({ result });
   });
 }

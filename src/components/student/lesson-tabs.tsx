@@ -176,7 +176,6 @@ export function LessonTabs({
             locale={data.contentLocale as "el" | "en"}
             initialAnswers={data.draftAnswers}
             existingResult={data.existingResult}
-            canRetake={data.lesson.retakeEnabled}
           />
         ) : null}
 

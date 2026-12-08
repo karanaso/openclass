@@ -16,7 +16,6 @@ export async function submitQuestionnaire(input: {
   answers: SubmittedAnswer[];
   durationMs: number;
   idempotencyKey: string;
-  retakeEnabled: boolean;
   passThreshold: number;
   db?: PrismaClient;
 }) {
@@ -29,21 +28,6 @@ export async function submitQuestionnaire(input: {
   });
   if (!lesson) throw new AppError("not_found", "Lesson not found", 404);
   if (lesson.status !== "READY") throw new AppError("not_ready", "Lesson is not ready", 409);
-
-  if (!input.retakeEnabled) {
-    const existing = await db.attempt.findFirst({
-      where: {
-        lessonId: input.lessonId,
-        normalizedStudentName: input.normalizedStudentName,
-        mode: "QUESTIONNAIRE",
-        completedAt: { not: null },
-      },
-      orderBy: { completedAt: "desc" },
-    });
-    if (existing) {
-      return { blocked: true as const, result: await buildQuestionnaireResult(existing.id, input.locale, db) };
-    }
-  }
 
   const answerMap = new Map(input.answers.map((answer) => [answer.questionId, answer.optionId]));
   const graded: Array<{ questionId: string; selectedOptionId: string; isCorrect: boolean }> = [];
@@ -89,7 +73,7 @@ export async function submitQuestionnaire(input: {
     })
     .catch(() => undefined);
 
-  return { blocked: false as const, result: await buildQuestionnaireResult(attempt.id, input.locale, db) };
+  return buildQuestionnaireResult(attempt.id, input.locale, db);
 }
 
 export async function buildQuestionnaireResult(attemptId: string, locale: string, db: PrismaClient = defaultPrisma) {

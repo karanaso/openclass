@@ -71,7 +71,6 @@ function renderResult(classSummary: QuestionnaireResult["classSummary"]) {
         locale="en"
         initialAnswers={{}}
         existingResult={result(classSummary)}
-        canRetake={false}
       />
     </NextIntlClientProvider>,
   );
@@ -92,7 +91,6 @@ function renderQuestionnaire(items: StudentQuestion[] = questions) {
         locale="en"
         initialAnswers={{}}
         existingResult={null}
-        canRetake={false}
       />
     </NextIntlClientProvider>,
   );
@@ -140,6 +138,36 @@ describe("questionnaire class summary", () => {
     renderResult(null);
     expect(screen.queryByTestId("quiz-celebration")).not.toBeInTheDocument();
   });
+
+  it("shows the completed result with a retake action and waits for submission before creating an attempt", () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ selfAssessment: null }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(
+      <NextIntlClientProvider locale="en" messages={en}>
+        <Questionnaire
+          token="token"
+          lessonId="lesson"
+          questions={questions}
+          locale="en"
+          initialAnswers={{}}
+          existingResult={result(null)}
+        />
+      </NextIntlClientProvider>,
+    );
+
+    expect(screen.getByTestId("quiz-result")).toBeInTheDocument();
+    const retake = screen.getByRole("button", { name: "Retake quiz" });
+    fireEvent.click(retake);
+
+    expect(screen.queryByTestId("quiz-result")).not.toBeInTheDocument();
+    expect(screen.getByTestId("quiz-option-a")).toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.some(([url]) => String(url).endsWith("/questionnaire/submit")),
+    ).toBe(false);
+  });
 });
 
 describe("questionnaire selection and navigation", () => {
@@ -182,7 +210,7 @@ describe("questionnaire celebration", () => {
       if (String(url).includes("/self-assessment")) {
         return Promise.resolve({ ok: true, json: async () => ({ selfAssessment: null }) });
       }
-      return Promise.resolve({ ok: true, json: async () => ({ blocked: false, result: result(null) }) });
+      return Promise.resolve({ ok: true, json: async () => ({ result: result(null) }) });
     });
     vi.stubGlobal("fetch", fetchMock);
 
@@ -195,7 +223,6 @@ describe("questionnaire celebration", () => {
           locale="en"
           initialAnswers={{}}
           existingResult={null}
-          canRetake
         />
       </NextIntlClientProvider>,
     );
@@ -204,7 +231,7 @@ describe("questionnaire celebration", () => {
     fireEvent.click(screen.getByTestId("quiz-submit"));
     await waitFor(() => expect(screen.getByTestId("quiz-celebration")).toBeInTheDocument());
 
-    fireEvent.click(screen.getByRole("button", { name: "Start quiz" }));
+    fireEvent.click(screen.getByRole("button", { name: "Retake quiz" }));
     await waitFor(() => expect(screen.queryByTestId("quiz-celebration")).not.toBeInTheDocument());
 
     fireEvent.click(screen.getByTestId("quiz-option-a"));

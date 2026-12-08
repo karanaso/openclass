@@ -64,7 +64,6 @@ function data(
       className: "Biology",
       status: "READY",
       sourceLocale: "el",
-      retakeEnabled: false,
       passThreshold: 60,
     },
     summary,

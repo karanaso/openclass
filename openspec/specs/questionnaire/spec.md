@@ -43,24 +43,53 @@ The system SHALL accept a submitted answer set, grade it on the server, and comp
 - **WHEN** the student submits with unanswered items
 - **THEN** the system warns which items are unanswered and requires confirmation before grading the attempt
 
-### Requirement: Attempt integrity
+### Requirement: Unlimited retake attempts
 
-The system SHALL enforce at most one submitted questionnaire attempt per normalized student name per lesson unless the teacher enables retakes for that lesson.
+The system SHALL allow every student to submit unlimited questionnaire attempts for an available lesson without a teacher-enabled setting. It SHALL preserve every completed attempt for results and statistics and SHALL record at most one attempt per idempotency key.
 
-#### Scenario: Second attempt blocked
+#### Scenario: Retake allowed
 
-- **WHEN** a name that already submitted reopens the questionnaire while retakes are disabled
-- **THEN** the system shows the stored result and does not start a new attempt
+- **WHEN** a student submits a new questionnaire attempt after already completing one
+- **THEN** the system stores a new attempt and returns its result
 
-#### Scenario: Retakes enabled
+#### Scenario: Earlier attempts preserved
 
-- **WHEN** the teacher enables retakes and the student submits again
-- **THEN** the system stores a new attempt while preserving the earlier attempt
+- **WHEN** a student has completed multiple questionnaire attempts for a lesson
+- **THEN** every earlier attempt remains stored and continues to count in results and statistics
 
 #### Scenario: Duplicate submit request
 
-- **WHEN** the same submission is retried because of a network error
+- **WHEN** the same submission is retried with the same idempotency key because of a network error
 - **THEN** the system records one attempt and returns the same result
+
+#### Scenario: Unlimited retakes
+
+- **WHEN** a student completes any number of questionnaire attempts for the lesson
+- **THEN** the system allows another attempt without a retake limit
+
+### Requirement: Retake entry point
+
+The system SHALL show the latest completed questionnaire result when a student reopens the quiz and SHALL offer a Retake action. Choosing Retake SHALL clear the previous answers and start a fresh attempt, but no attempt SHALL be stored until the student submits.
+
+#### Scenario: Reopen a completed quiz
+
+- **WHEN** a student reopens a quiz they have already completed
+- **THEN** the latest submitted result is shown with a Retake action and no new attempt is created
+
+#### Scenario: Start a retake
+
+- **WHEN** the student chooses Retake from a completed result
+- **THEN** the previous answers are cleared, the quiz starts at the first item, and no attempt is stored yet
+
+#### Scenario: Submit the retake
+
+- **WHEN** the student completes and submits the retake
+- **THEN** the system stores it as a new attempt and shows its result
+
+#### Scenario: Leave without submitting a retake
+
+- **WHEN** the student starts a retake and leaves before submitting
+- **THEN** no new completed attempt is stored
 
 ### Requirement: Post-submission feedback
 
@@ -110,7 +139,7 @@ The system SHALL play a celebratory animation when a questionnaire submission co
 
 #### Scenario: Retake completes
 
-- **WHEN** retakes are enabled and the student submits a new attempt
+- **WHEN** the student submits a retake and grading succeeds
 - **THEN** the celebration plays again for the new result
 
 ### Requirement: Class score comparison

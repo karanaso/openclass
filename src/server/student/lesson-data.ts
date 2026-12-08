@@ -211,7 +211,6 @@ export async function loadLessonForStudent(input: {
       className: lesson.class.name,
       status: lesson.status,
       sourceLocale: primary,
-      retakeEnabled: lesson.retakeEnabled,
       passThreshold: lesson.passThreshold,
     },
     summary,

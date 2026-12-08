@@ -89,6 +89,14 @@ test("students can switch between all four game modes", async ({ page }) => {
     await expect(page.getByTestId("game-start")).toBeVisible();
     await expect(page.getByTestId("game-mode-millionaire")).toHaveAttribute("aria-pressed", "true");
 
+    // Fullscreen: the control is available and expanding the game keeps the active mode.
+    await expect(page.getByTestId("game-fullscreen")).toBeVisible();
+    await page.getByTestId("game-fullscreen").click();
+    await expect(page.getByTestId("game-mode-millionaire")).toHaveAttribute("aria-pressed", "true");
+    if (await page.evaluate(() => Boolean(document.fullscreenElement))) {
+      await page.evaluate(() => document.exitFullscreen());
+    }
+
     // Speed Round: answer one question correctly.
     await page.getByTestId("game-mode-speed").click();
     await page.getByTestId("speed-start").click();

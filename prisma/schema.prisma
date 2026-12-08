@@ -147,7 +147,6 @@ model Lesson {
   topicsEdited        Boolean      @default(false)
   status              LessonStatus @default(QUEUED)
   failureReason       String?
-  retakeEnabled       Boolean      @default(false)
   passThreshold       Int          @default(60)
   jobVersion          Int          @default(0)
   createdAt           DateTime     @default(now())
